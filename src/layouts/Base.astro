@@ -1,0 +1,56 @@
+---
+import '@fontsource-variable/geist'
+import '@fontsource/geist-mono/400.css'
+
+type Props = {
+  title: string
+  description?: string
+}
+
+const { title, description } = Astro.props
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    {description && <meta name="description" content={description} />}
+    <title>{title}</title>
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>
+
+<style is:global>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f3f2ee, #060607);
+    --ink: light-dark(#0d0d10, #ecebe6);
+    --mute: light-dark(#6c6b66, #8a8983);
+    --acc: #ff3b1d;
+  }
+
+  * {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+
+  html,
+  body {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font:
+      16px/1.55 'Geist Variable',
+      system-ui,
+      sans-serif;
+    overflow-x: clip;
+  }
+</style>

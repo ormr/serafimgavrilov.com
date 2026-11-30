@@ -1,0 +1,116 @@
+---
+import Base from '../layouts/Base.astro'
+import Observatory from '../components/Observatory.svelte'
+
+const lead =
+  'Frontend engineer. I build data-heavy interfaces, charts and design systems in Svelte and TypeScript.'
+
+const facts = [
+  ['Now', 'Santiment, crypto analytics'],
+  ['Before', 'Optimax.DEV, Yerevan · IT-Aces'],
+  ['Stack', 'Svelte 5, SvelteKit, Astro, TypeScript'],
+]
+
+const links = [
+  ['GitHub', '#'],
+  ['LinkedIn', '#'],
+  ['Email', '#'],
+]
+---
+
+<Base title="Serafim Gavrilov" description={lead}>
+  <main>
+    <h1>Serafim Gavrilov</h1>
+    <p class="lead">{lead}</p>
+    <dl>
+      {facts.map(([term, value]) => (
+        <>
+          <dt>{term}</dt>
+          <dd>{value}</dd>
+        </>
+      ))}
+    </dl>
+    <nav class="links" aria-label="Contacts">
+      {links.map(([label, href]) => (
+        <a href={href}>{label}</a>
+      ))}
+    </nav>
+    <Observatory client:load>
+      <p class="note">Technically, the wheels covered in eyes are ophanim. The seraph is me.</p>
+    </Observatory>
+  </main>
+</Base>
+
+<style>
+  main {
+    position: relative;
+    z-index: 1;
+    max-width: 540px;
+    padding: clamp(28px, 6vw, 80px) max(5vw, 20px) 120px;
+    pointer-events: none;
+  }
+
+  h1 {
+    font-weight: 600;
+    font-size: clamp(36px, 6vw, 52px);
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+    margin: 0 0 18px;
+    text-wrap: balance;
+  }
+
+  .lead {
+    font-size: 17px;
+    max-width: 44ch;
+    margin: 0 0 36px;
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px 20px;
+    margin: 0 0 36px;
+  }
+
+  dt {
+    color: var(--mute);
+  }
+
+  dd {
+    margin: 0;
+  }
+
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 22px;
+    margin: 0 0 28px;
+  }
+
+  .links a {
+    color: var(--ink);
+    text-decoration: none;
+    border-bottom: 1px solid var(--mute);
+    padding: 10px 0 2px;
+    pointer-events: auto;
+  }
+
+  .links a:hover,
+  .links a:focus-visible {
+    border-color: var(--acc);
+    outline: none;
+  }
+
+  .note {
+    margin-top: 40px;
+    color: var(--mute);
+    font-size: 14px;
+    max-width: 36ch;
+  }
+
+  @media (max-width: 600px) {
+    main {
+      padding-bottom: 300px;
+    }
+  }
+</style>

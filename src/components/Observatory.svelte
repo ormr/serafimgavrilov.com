@@ -1,0 +1,99 @@
+<script lang="ts">
+  import type { Snippet } from 'svelte'
+  import type { TChoir } from '../lib/choir'
+  import type { TReading } from '../lib/seraph'
+
+  import { createChoir } from '../lib/choir'
+  import { seraph, Status } from '../lib/seraph'
+
+  type TProps = { children?: Snippet }
+
+  let { children }: TProps = $props()
+
+  let reading = $state.raw<TReading | null>(null)
+  let awake = $state(false)
+  let unavailable = $state(false)
+  let choir: TChoir | null = null
+
+  const readout = $derived(
+    reading
+      ? `observer · ${reading.status} · x ${reading.x.toFixed(3)} y ${reading.y.toFixed(3)} · v ${reading.v.toFixed(2)}`
+      : `observer · ${Status.Calm}`,
+  )
+  const label = $derived.by(() => {
+    if (unavailable) return 'Audio unavailable'
+    return awake ? 'Silence the choir' : 'Wake the choir'
+  })
+
+  function onTick(r: TReading) {
+    reading = r
+    if (awake) choir?.agitate(r.v)
+  }
+
+  function toggle() {
+    try {
+      choir ??= createChoir()
+      choir.set(!awake)
+    } catch {
+      unavailable = true
+      return
+    }
+    awake = !awake
+  }
+</script>
+
+<canvas aria-hidden="true" {@attach (c) => seraph(c, onTick)}></canvas>
+<button aria-pressed={awake} onclick={toggle}>
+  <span class="dot"></span>
+  <span>{label}</span>
+</button>
+{@render children?.()}
+<p class="readout">{readout}</p>
+
+<style>
+  canvas {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    width: 100%;
+    height: 100%;
+  }
+
+  button {
+    font: inherit;
+    color: var(--ink);
+    background: transparent;
+    border: 1px solid var(--ink);
+    border-radius: 999px;
+    min-height: 44px;
+    padding: 0 20px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    pointer-events: auto;
+  }
+
+  button:focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 3px;
+  }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--mute);
+  }
+
+  button[aria-pressed='true'] .dot {
+    background: var(--acc);
+    box-shadow: 0 0 10px var(--acc);
+  }
+
+  .readout {
+    font-family: 'Geist Mono', monospace;
+    font-size: 13px;
+    color: var(--mute);
+  }
+</style>
