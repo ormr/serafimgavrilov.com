@@ -10,6 +10,8 @@
 
   let { children }: TProps = $props()
 
+  const NOISE = '▒▒▒▒'
+
   let reading = $state.raw<TReading | null>(null)
   let awake = $state(false)
   let unavailable = $state(false)
@@ -17,7 +19,7 @@
 
   const readout = $derived(
     reading
-      ? `observer · ${reading.status} · x ${reading.x.toFixed(3)} y ${reading.y.toFixed(3)} · v ${reading.v.toFixed(2)}`
+      ? `observer · ${reading.noise ? NOISE : reading.status} · x ${reading.x.toFixed(3)} y ${reading.y.toFixed(3)} · v ${reading.v.toFixed(2)}`
       : `observer · ${Status.Calm}`,
   )
   const label = $derived.by(() => {
