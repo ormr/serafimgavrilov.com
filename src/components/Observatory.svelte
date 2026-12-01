@@ -4,7 +4,8 @@
   import type { TReading } from '../lib/seraph'
 
   import { createChoir } from '../lib/choir'
-  import { seraph, Status } from '../lib/seraph'
+  import { Status } from '../lib/seraph'
+  import Seraph from './Seraph.svelte'
 
   type TProps = { children?: Snippet }
 
@@ -50,7 +51,7 @@
   }
 </script>
 
-<canvas aria-hidden="true" {@attach (c) => seraph(c, onTick)}></canvas>
+<Seraph {onTick} />
 <button aria-pressed={awake} onclick={toggle}>
   <span class="dot"></span>
   <span class="label">
@@ -63,14 +64,6 @@
 <p class="readout">{readout}</p>
 
 <style>
-  canvas {
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    width: 100%;
-    height: 100%;
-  }
-
   button {
     font: inherit;
     color: var(--ink);

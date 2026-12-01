@@ -10,6 +10,8 @@ export const Status = {
 
 export type TStatus = (typeof Status)[keyof typeof Status]
 
+export type TSeraphOptions = { hidden?: boolean }
+
 export type TReading = {
   status: TStatus
   x: number
@@ -371,7 +373,11 @@ function wingSprite(S: number, dpr: number, ink: string, bg: string) {
   return { c, x, y, w, h } satisfies TSprite
 }
 
-export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => void) {
+export function seraph(
+  cv: HTMLCanvasElement,
+  onTick: (reading: TReading) => void,
+  { hidden = false }: TSeraphOptions = {},
+) {
   const g = cv.getContext('2d')
   if (!g) return
 
@@ -786,7 +792,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     w.ly += (target.y + w.moy - w.ly) * Math.min(1, dt * rate)
 
     const awake = !away && (now - wakeAt) / 1000 >= w.delay
-    const want = awake ? (since < WRATH_S ? 1 : lidCap) : 0
+    const want = awake ? (since < WRATH_S ? 1 : hidden ? 0 : lidCap) : 0
     w.lid += (want - w.lid) * Math.min(1, dt * (want > w.lid ? LID_OPEN_RATE : LID_CLOSE_RATE))
     w.flinch = Math.max(0, w.flinch - dt)
   }
@@ -1190,8 +1196,13 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     stareK += ((stareTime > STARE_S ? 1 : 0) - stareK) * Math.min(1, dt * STARE_RATE)
     wrathK += ((wrath ? 1 : 0) - wrathK) * Math.min(1, dt * STARE_RATE * (wrath ? 3 : WRATH_FADE))
     glare = Math.max(stareK, wrathK)
-    const closeTo =
-      present && !wrath ? 1 - smooth((near - CLOSE_NEAR) / (CLOSE_FAR - CLOSE_NEAR)) : 0
+    const closeTo = wrath
+      ? 0
+      : hidden
+        ? 1
+        : present
+          ? 1 - smooth((near - CLOSE_NEAR) / (CLOSE_FAR - CLOSE_NEAR))
+          : 0
     const settling = since < WRATH_S + SETTLE_S
     const closeRate = closeTo > closeK && !settling ? CLOSE_RATE : OPEN_RATE
     closeK += (closeTo - closeK) * Math.min(1, dt * closeRate)
@@ -1280,7 +1291,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     interfere(cx, cy)
 
     const soothe = now > panicUntil && now < panicUntil + SOOTHE_S * 1000
-    msg += (((calm || soothe) && glare < 0.01 ? 1 : 0) - msg) * Math.min(1, dt * 1.5)
+    msg += (((calm || soothe) && glare < 0.01 && !hidden ? 1 : 0) - msg) * Math.min(1, dt * 1.5)
     caption(CALM_MESSAGE, col.ink, msg, cx, cy, t)
     caption(STARE_MESSAGE, col.acc, glare * (1 - closeK), cx, cy, t)
 

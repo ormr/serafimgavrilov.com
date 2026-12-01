@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro'
+import Seraph from '../components/Seraph.svelte'
 ---
 
 <Base title="Not found · Serafim Gavrilov" description="This page does not exist.">
@@ -9,10 +10,12 @@ import Base from '../layouts/Base.astro'
       This page does not exist. <a href="/">Back to the seraph</a>.
     </p>
   </main>
+  <Seraph hidden client:load />
 </Base>
 
 <style>
   main {
+    box-sizing: content-box;
     max-width: 540px;
     padding: clamp(28px, 6vw, 80px) max(5vw, 20px);
   }
