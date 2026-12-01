@@ -58,6 +58,10 @@ type TGaze = TBlinker & {
   sx: number
   sy: number
   r: number
+  pupil: number
+  mox: number
+  moy: number
+  nextMicro: number
 }
 
 type TLiveEye = TEye & TGaze
@@ -182,6 +186,8 @@ const TILT_MOVE_PX = 8
 const HIT_SLOP_PX = 10
 const PUPIL_CURIOUS = 0.75
 const PUPIL_STARE = 0.85
+const PUPIL_RATE = 4
+const MICRO_PX = 1.5
 const LID_SAG = 0.35
 const WINGS = 6
 const WING_FEATHERS = 8
@@ -491,6 +497,10 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
       sx: 0,
       sy: 0,
       r: 0,
+      pupil: 0.5,
+      mox: 0,
+      moy: 0,
+      nextMicro: Math.random(),
     }
   }
 
@@ -702,9 +712,15 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
         : sulking
           ? shun
           : (focus ?? others ?? (now < w.glanceUntil ? w.glance : { x: mx, y: my }))
+    w.nextMicro -= dt
+    if (!reduce && w.nextMicro <= 0) {
+      w.mox = (Math.random() - 0.5) * 2 * MICRO_PX
+      w.moy = (Math.random() - 0.5) * 2 * MICRO_PX
+      w.nextMicro = 0.3 + Math.random() * 0.5
+    }
     const rate = idle > GLANCE_AFTER_S ? SACCADE_RATE : PURSUIT_RATE
-    w.lx += (target.x - w.lx) * Math.min(1, dt * rate)
-    w.ly += (target.y - w.ly) * Math.min(1, dt * rate)
+    w.lx += (target.x + w.mox - w.lx) * Math.min(1, dt * rate)
+    w.ly += (target.y + w.moy - w.ly) * Math.min(1, dt * rate)
 
     const awake = !away && (now - wakeAt) / 1000 >= w.delay
     const want = awake ? (sulking ? Math.min(lidCap, SULK_LID) : lidCap) : 0
@@ -717,15 +733,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     return w.flinch > 0 ? 0.05 : blink * w.lid
   }
 
-  function eye(
-    w: TGaze,
-    ex: number,
-    ey: number,
-    re: number,
-    alpha: number,
-    open: number,
-    pupil: number,
-  ) {
+  function eye(w: TGaze, ex: number, ey: number, re: number, alpha: number, open: number) {
     if (!g) return
 
     w.sx = ex
@@ -734,19 +742,20 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     const wd = re * 1.7
     const h = re * 1.45
     const low = h * (LID_SAG + (1 - LID_SAG) * open)
+    const outline = () => {
+      g?.beginPath()
+      g?.moveTo(ex - wd, ey)
+      g?.quadraticCurveTo(ex, ey + low - 2 * h * open, ex + wd, ey)
+      g?.quadraticCurveTo(ex, ey + low, ex - wd, ey)
+      g?.closePath()
+    }
     g.save()
     g.globalAlpha = alpha
-    g.beginPath()
-    g.moveTo(ex - wd, ey)
-    g.quadraticCurveTo(ex, ey + low - 2 * h * open, ex + wd, ey)
-    g.quadraticCurveTo(ex, ey + low, ex - wd, ey)
-    g.closePath()
+    outline()
     g.fillStyle = col.bg
     g.fill()
-    g.strokeStyle = col.ink
-    g.lineWidth = 1
-    g.stroke()
     if (open > 0.15) {
+      g.save()
       g.clip()
       const dx = w.lx - ex
       const dy = w.ly - ey
@@ -763,10 +772,16 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
       g.strokeStyle = col.ink
       g.stroke()
       g.beginPath()
-      g.arc(ix, iy, re * 0.78 * pupil, 0, TAU)
+      g.arc(ix, iy, re * 0.78 * w.pupil, 0, TAU)
       g.fillStyle = col.bg
       g.fill()
+      g.restore()
     }
+    outline()
+    g.globalAlpha = alpha
+    g.strokeStyle = col.ink
+    g.lineWidth = 1
+    g.stroke()
     g.restore()
   }
 
@@ -791,7 +806,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     }
   }
 
-  function halo(cx: number, cy: number, dt: number, light: TPoint | null, pupil: number) {
+  function halo(cx: number, cy: number, dt: number, light: TPoint | null) {
     if (!g) return
 
     const D = Math.hypot(W, H)
@@ -823,7 +838,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
           e.r = 0
           return
         }
-        eye(e, p.x, p.y, S * ORBIT_EYE, Math.min(1, r * 3), openOf(e, dt) * smooth(r * 3), pupil)
+        eye(e, p.x, p.y, S * ORBIT_EYE, Math.min(1, r * 3), openOf(e, dt) * smooth(r * 3))
       })
     }
     g.globalAlpha = 1
@@ -1131,6 +1146,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
         : focused
           ? PUPIL_CURIOUS
           : basePupil
+    for (const w of watchers) w.pupil += (pupil - w.pupil) * Math.min(1, dt * PUPIL_RATE)
 
     const wander = {
       x: W * (0.5 + 0.45 * Math.sin(t * WANDER_X)),
@@ -1141,7 +1157,6 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
       cy - py * PARALLAX_ORBIT,
       dt,
       present ? { x: mx, y: my } : coarse && !reduce ? wander : null,
-      pupil,
     )
     gauge(cx - px * PARALLAX_GAUGE, cy - py * PARALLAX_GAUGE, t, look)
     sight(cx, cy, look, ag, focused)
@@ -1181,9 +1196,9 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
         g.fillRect(sx - 0.75, sy - 0.75, 1.5, 1.5)
       } else if (it.kind === 'eye') {
         const e = it.eye
-        eye(e, sx, sy, Math.max(EYE_MIN_PX, S * 0.05) * sc, 0.3 + 0.7 * front, openOf(e, dt), pupil)
+        eye(e, sx, sy, Math.max(EYE_MIN_PX, S * 0.05) * sc, 0.3 + 0.7 * front, openOf(e, dt))
       } else {
-        eye(core, sx, sy, S * 0.15, 1, openOf(core, dt), pupil)
+        eye(core, sx, sy, S * 0.15, 1, openOf(core, dt))
         wings(cx, cy, t)
       }
     }
