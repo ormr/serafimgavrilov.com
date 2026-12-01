@@ -11,6 +11,12 @@
   let { children }: TProps = $props()
 
   const NOISE = '▒▒▒▒'
+  const Label = {
+    Wake: 'Wake the choir',
+    Silence: 'Silence the choir',
+    Unavailable: 'Audio unavailable',
+  } as const
+  const LABELS = Object.values(Label)
 
   let reading = $state.raw<TReading | null>(null)
   let awake = $state(false)
@@ -23,8 +29,8 @@
       : `observer · ${Status.Calm}`,
   )
   const label = $derived.by(() => {
-    if (unavailable) return 'Audio unavailable'
-    return awake ? 'Silence the choir' : 'Wake the choir'
+    if (unavailable) return Label.Unavailable
+    return awake ? Label.Silence : Label.Wake
   })
 
   function onTick(r: TReading) {
@@ -47,7 +53,11 @@
 <canvas aria-hidden="true" {@attach (c) => seraph(c, onTick)}></canvas>
 <button aria-pressed={awake} onclick={toggle}>
   <span class="dot"></span>
-  <span>{label}</span>
+  <span class="label">
+    {#each LABELS as text (text)}
+      <span class={{ off: text !== label }}>{text}</span>
+    {/each}
+  </span>
 </button>
 {@render children?.()}
 <p class="readout">{readout}</p>
@@ -64,9 +74,13 @@
   button {
     font: inherit;
     color: var(--ink);
-    background: transparent;
-    border: 1px solid var(--ink);
+    background: var(--glass);
+    backdrop-filter: blur(12px) saturate(160%);
+    border: 1px solid var(--glass-line);
     border-radius: 999px;
+    box-shadow:
+      inset 0 1px 0 var(--glass-edge),
+      0 8px 24px var(--glass-shadow);
     min-height: 44px;
     padding: 0 20px;
     cursor: pointer;
@@ -74,11 +88,35 @@
     align-items: center;
     gap: 10px;
     pointer-events: auto;
+    transition: transform 100ms ease-out;
+  }
+
+  button:active {
+    transform: scale(0.97);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    button {
+      background: var(--bg);
+      backdrop-filter: none;
+    }
   }
 
   button:focus-visible {
     outline: 2px solid var(--acc);
     outline-offset: 3px;
+  }
+
+  .label {
+    display: grid;
+  }
+
+  .label > span {
+    grid-area: 1 / 1;
+  }
+
+  .off {
+    visibility: hidden;
   }
 
   .dot {
