@@ -2,7 +2,9 @@
 import Base from '../layouts/Base.astro'
 import Observatory from '../components/Observatory.svelte'
 
-const NAME = 'Serafim Gavrilov'
+const FIRST_NAME = 'Serafim'
+const LAST_NAME = 'Gavrilov'
+const NAME = `${FIRST_NAME} ${LAST_NAME}`
 const ROLE = 'Software engineer'
 const TITLE = `${NAME} · ${ROLE}`
 
@@ -34,7 +36,9 @@ const person = {
 <Base title={TITLE} {description}>
   <script slot="head" type="application/ld+json" is:inline set:html={JSON.stringify(person)} />
   <main>
-    <h1>{NAME}</h1>
+    <h1>
+      <span class="first">{FIRST_NAME}</span> {LAST_NAME}
+    </h1>
     <p class="lead">
       {ROLE} at <span class="accent">Santiment</span>. Building data-heavy products for the web
       since <span class="accent">2021</span>.
@@ -69,7 +73,6 @@ const person = {
     font-size: clamp(36px, 6vw, 52px);
     line-height: 1.05;
     letter-spacing: -0.02em;
-    color: var(--acc);
     margin: 0 0 18px;
     text-wrap: balance;
   }
@@ -78,6 +81,10 @@ const person = {
     font-size: 17px;
     max-width: 44ch;
     margin: 0 0 12px;
+  }
+
+  .first {
+    color: var(--acc);
   }
 
   .accent {
