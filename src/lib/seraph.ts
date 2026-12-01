@@ -74,6 +74,13 @@ type TOrientationPermission = { requestPermission?: () => Promise<PermissionStat
 export const TAU = Math.PI * 2
 export const MAX_DPR = 2
 const MOBILE_WIDTH = 600
+const MOBILE_GUTTER_PX = 16
+const MOBILE_REACH = 1.45
+const MOBILE_LIFT = 1.75
+const SCROLL_GAIN = 3
+const EYE_MIN_PX = 6
+const WANDER_X = 0.13
+const WANDER_Y = 0.09
 export const MAX_FRAME_S = 0.05
 const BLINK_S = 0.18
 export const CALM_AFTER_S = 3.5
@@ -319,6 +326,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   let stareK = 0
   let tiltBase: number | null = null
   let tiltAsked = false
+  let scrolled = 0
+  let lastScroll = scrollY
   let dpr = 1
   let spin = 0
   let sprite: TSprite | null = null
@@ -336,6 +345,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   resize.observe(document.documentElement)
   dark.addEventListener('change', readCol)
   addEventListener('pointermove', onPointer)
+  addEventListener('scroll', onScroll, { passive: true })
   addEventListener('pointerdown', onPointerDown)
   addEventListener('pointerup', onPointerUp)
   addEventListener('pointercancel', onPointerUp)
@@ -353,6 +363,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     resize.disconnect()
     dark.removeEventListener('change', readCol)
     removeEventListener('pointermove', onPointer)
+    removeEventListener('scroll', onScroll)
     removeEventListener('pointerdown', onPointerDown)
     removeEventListener('pointerup', onPointerUp)
     removeEventListener('pointercancel', onPointerUp)
@@ -405,7 +416,10 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     cv.width = W * dpr
     cv.height = H * dpr
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
-    S = W < MOBILE_WIDTH ? 95 : Math.max(130, Math.min(Math.min(W, H) * 0.27, 260))
+    S =
+      W < MOBILE_WIDTH
+        ? (W / 2 - MOBILE_GUTTER_PX) / MOBILE_REACH
+        : Math.max(130, Math.min(Math.min(W, H) * 0.27, 260))
     readCol()
   }
 
@@ -413,6 +427,11 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     mx = x
     my = y
     lastMove = performance.now()
+  }
+
+  function onScroll() {
+    scrolled += Math.abs(scrollY - lastScroll)
+    lastScroll = scrollY
   }
 
   function onPointer(e: PointerEvent) {
@@ -605,12 +624,12 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     }
   }
 
-  function halo(cx: number, cy: number, dt: number, lit: boolean, pupil: number) {
+  function halo(cx: number, cy: number, dt: number, light: TPoint | null, pupil: number) {
     if (!g) return
 
     const D = Math.hypot(W, H)
     const glow = (x: number, y: number) =>
-      lit ? Math.max(0, 1 - Math.hypot(x - mx, y - my) / REVEAL_PX) ** 2 : 0
+      light ? Math.max(0, 1 - Math.hypot(x - light.x, y - light.y) / REVEAL_PX) ** 2 : 0
     for (const o of orbits) {
       if (!reduce) o.ph += dt * o.sp
       const a = o.a * D
@@ -707,7 +726,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
 
     const dt = Math.min(MAX_FRAME_S, (now - last) / 1000)
     last = now
-    const v = Math.hypot(mx - lmx, my - lmy) / Math.max(dt, 0.001)
+    const v = (Math.hypot(mx - lmx, my - lmy) + scrolled * SCROLL_GAIN) / Math.max(dt, 0.001)
+    scrolled = 0
     lmx = mx
     lmy = my
     sv += (Math.min(v / MAX_SPEED_PX_S, 1) - sv) * Math.min(1, dt * 4)
@@ -722,8 +742,9 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     const t = now / 1000
     g.clearRect(0, 0, W, H)
 
-    let cx = W - S * 1.55
-    let cy = H - S * 1.55
+    const mobile = W < MOBILE_WIDTH
+    let cx = mobile ? W / 2 : W - S * 1.55
+    let cy = H - S * (mobile ? MOBILE_LIFT : 1.55)
     if (!reduce) {
       cx += Math.cos(t * 0.5) * 5
       cy += Math.sin(t * 0.8) * 8
@@ -755,7 +776,11 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
           ? PUPIL_CURIOUS
           : basePupil
 
-    halo(cx, cy, dt, present, pupil)
+    const wander = {
+      x: W * (0.5 + 0.45 * Math.sin(t * WANDER_X)),
+      y: H * (0.5 + 0.45 * Math.sin(t * WANDER_Y + 1)),
+    }
+    halo(cx, cy, dt, present ? { x: mx, y: my } : coarse && !reduce ? wander : null, pupil)
     gauge(cx, cy, t, look)
     sight(cx, cy, look, ag, focused)
     const items: TItem[] = []
@@ -794,7 +819,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
         g.fillRect(sx - 0.75, sy - 0.75, 1.5, 1.5)
       } else if (it.kind === 'eye') {
         const e = it.eye
-        eye(e, sx, sy, S * 0.05 * sc, 0.3 + 0.7 * front, openOf(e, dt), pupil)
+        eye(e, sx, sy, Math.max(EYE_MIN_PX, S * 0.05) * sc, 0.3 + 0.7 * front, openOf(e, dt), pupil)
       } else {
         eye(core, sx, sy, S * 0.15, 1, openOf(core, dt), pupil)
         wings(cx, cy, t)
