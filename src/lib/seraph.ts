@@ -90,6 +90,8 @@ const MOBILE_WIDTH = 600
 const MOBILE_GUTTER_PX = 16
 const MOBILE_REACH = 1.45
 const MOBILE_LIFT = 1.75
+const MOBILE_GAP_PX = 12
+const MOBILE_CLEAR = 1.1
 const SCROLL_GAIN = 3
 const EYE_MIN_PX = 6
 const WANDER_X = 0.13
@@ -436,6 +438,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   let pokes: number[] = []
   let wrathAt = -Infinity
   let boxes: TBox[] = []
+  let textBottom = 0
   let glitch: TGlitch | null = null
   let glitchUntil = 0
   let nextGlitch = performance.now() + (GLITCH_MIN_S + Math.random() * GLITCH_SPAN_S) * 1000
@@ -568,6 +571,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
       }
     }
     boxes = found
+    textBottom = Math.max(0, ...found.map((b) => b.b)) + scrollY
   }
 
   function nearestText(x: number, y: number) {
@@ -1167,7 +1171,9 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
 
     const mobile = W < MOBILE_WIDTH
     let cx = mobile ? W / 2 : W - S * 1.55
-    let cy = H - S * (mobile ? MOBILE_LIFT : 1.55)
+    let cy = mobile
+      ? Math.max(H - S * MOBILE_LIFT, textBottom + MOBILE_GAP_PX + S * MOBILE_CLEAR)
+      : H - S * 1.55
     if (!reduce) {
       cx += Math.cos(t * 0.5) * 5
       cy += Math.sin(t * 0.8) * 8
