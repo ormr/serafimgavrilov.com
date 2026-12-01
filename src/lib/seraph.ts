@@ -119,8 +119,9 @@ const CLOSE_NEAR = 0.3
 const CLOSE_FAR = 1.6
 const CLOSE_RATE = 10
 const OPEN_RATE = 1.5
-const FOLD = Math.PI
+const FOLD = Math.PI / 2
 const PIVOT = 0.52
+const SHUTTER = 0.95
 const PEEK = 0.45
 const GAP_WIDTH = 0.55
 const GAP_SHIFT = 0
@@ -573,8 +574,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
       g.translate(cx, cy)
       g.rotate(phi)
       g.scale(b, b)
-      g.translate(pivot, 0)
-      g.rotate(f * FOLD)
+      g.translate(pivot * (1 - SHUTTER * Math.max(0, f * 2 - 1)), 0)
+      g.rotate(Math.min(1, f * 2) * FOLD)
       g.translate(-pivot, 0)
       g.drawImage(sprite.c, sprite.x, sprite.y, sprite.w, sprite.h)
       g.restore()
