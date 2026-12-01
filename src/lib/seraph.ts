@@ -4,6 +4,7 @@ export const Status = {
   Agitated: 'agitated',
   Curious: 'curious',
   Staring: 'staring',
+  Hiding: 'hiding',
   Asleep: 'asleep',
 } as const
 
@@ -114,9 +115,21 @@ const WING_BREATH = 0.03
 const WING_BREATH_RATE = 1.3
 const WING_PAD = 1.15
 const BARB_ANGLE = 0.55
+const CLOSE_NEAR = 0.3
+const CLOSE_FAR = 1.6
+const CLOSE_RATE = 10
+const OPEN_RATE = 1.5
+const FOLD = Math.PI
+const PIVOT = 0.52
+const PEEK = 0.45
+const GAP_WIDTH = 0.55
+const GAP_SHIFT = 0
+const STARE_RADIUS = 0.25
+const HIDING_AT = 0.6
 const PRIMARY = { step: 2.8, barb: 0.13, rachis: 0.5, contour: 0.55 } satisfies TFeather
 const COVERT = { step: 2.4, barb: 0.12, rachis: 0.35, contour: 0.55 } satisfies TFeather
 
+const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x))
 const vane = (u: number) => Math.max(0, Math.sin(Math.PI * u ** 1.35)) ** 0.75
 
 export function rot(x: number, y: number, z: number, ax: number, ay: number, az: number): TVec3 {
@@ -286,6 +299,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   let dpr = 1
   let spin = 0
   let sprite: TSprite | null = null
+  let closeK = 0
+  let touching = false
 
   for (const w of watchers) {
     w.lx = mx
@@ -297,6 +312,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   dark.addEventListener('change', readCol)
   addEventListener('pointermove', onPointer)
   addEventListener('pointerdown', onPointerDown)
+  addEventListener('pointerup', onPointerUp)
+  addEventListener('pointercancel', onPointerUp)
   document.addEventListener('pointerover', onOver)
   document.addEventListener('pointerout', onOut)
   document.addEventListener('focusin', onFocusIn)
@@ -312,6 +329,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     dark.removeEventListener('change', readCol)
     removeEventListener('pointermove', onPointer)
     removeEventListener('pointerdown', onPointerDown)
+    removeEventListener('pointerup', onPointerUp)
+    removeEventListener('pointercancel', onPointerUp)
     document.removeEventListener('pointerover', onOver)
     document.removeEventListener('pointerout', onOut)
     document.removeEventListener('focusin', onFocusIn)
@@ -377,6 +396,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
 
   function onPointerDown(e: PointerEvent) {
     moveTo(e.clientX, e.clientY)
+    touching = e.pointerType !== 'mouse'
     if (coarse && !tiltAsked && needsTiltPermission()) askTilt()
 
     const hit = watchers.find((w) => Math.hypot(w.sx - mx, w.sy - my) < w.r + HIT_SLOP_PX)
@@ -385,6 +405,10 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     hit.flinch = FLINCH_S
     attention = { x: hit.sx, y: hit.sy }
     attentionUntil = performance.now() + ATTENTION_S * 1000
+  }
+
+  function onPointerUp() {
+    touching = false
   }
 
   function onOver(e: PointerEvent) {
@@ -538,11 +562,20 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     if (!g || !sprite) return
 
     const b = reduce ? 1 : 1 + Math.sin(t * WING_BREATH_RATE) * WING_BREATH
+    const aim = Math.atan2(my - cy, mx - cx)
+    const gap = PEEK + stareK * (1 - PEEK)
+    const pivot = S * PIVOT
     for (let k = 0; k < WINGS; k++) {
+      const phi = spin + (k / WINGS) * TAU
+      const d = Math.atan2(Math.sin(phi + GAP_SHIFT - aim), Math.cos(phi + GAP_SHIFT - aim))
+      const f = closeK * (1 - gap * Math.exp(-((d / GAP_WIDTH) ** 2)))
       g.save()
       g.translate(cx, cy)
-      g.rotate(spin + (k / WINGS) * TAU)
+      g.rotate(phi)
       g.scale(b, b)
+      g.translate(pivot, 0)
+      g.rotate(f * FOLD)
+      g.translate(-pivot, 0)
       g.drawImage(sprite.c, sprite.x, sprite.y, sprite.w, sprite.h)
       g.restore()
     }
@@ -601,6 +634,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   function status(calm: boolean, ag: number, focused: boolean) {
     if (away || core.lid < 0.1) return Status.Asleep
     if (stareK > 0.5) return Status.Staring
+    if (closeK > HIDING_AT) return Status.Hiding
     if (focused) return Status.Curious
     if (calm) return Status.Calm
     return ag > AGITATED_AT ? Status.Agitated : Status.Watching
@@ -621,10 +655,6 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     const focus = focusPoint()
     const focused = focus !== null
 
-    const onCore = core.r > 0 && Math.hypot(mx - core.sx, my - core.sy) < core.r
-    stareTime = onCore && !away ? stareTime + dt : 0
-    stareK += ((stareTime > STARE_S ? 1 : 0) - stareK) * Math.min(1, dt * STARE_RATE)
-
     const pace = (reduce ? REDUCED_PACE : 1) * (1 + ag * 5) * (1 - stareK)
     T += dt * pace
     const t = now / 1000
@@ -639,12 +669,18 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     cx += Math.max(-FOLLOW_LIMIT_PX, Math.min(FOLLOW_LIMIT_PX, (mx - cx) * 0.02))
     cy += Math.max(-FOLLOW_LIMIT_PX, Math.min(FOLLOW_LIMIT_PX, (my - cy) * 0.02))
 
+    const near = Math.hypot(mx - cx, my - cy) / S
+    const present = !away && (!coarse || touching)
+    stareTime = present && near < STARE_RADIUS ? stareTime + dt : 0
+    stareK += ((stareTime > STARE_S ? 1 : 0) - stareK) * Math.min(1, dt * STARE_RATE)
+    const closeTo = present ? 1 - smooth((near - CLOSE_NEAR) / (CLOSE_FAR - CLOSE_NEAR)) : 0
+    closeK += (closeTo - closeK) * Math.min(1, dt * (closeTo > closeK ? CLOSE_RATE : OPEN_RATE))
+
     for (const w of watchers) steer(w, now, dt, idle, focus)
     const look = { x: core.lx, y: core.ly }
 
     if (!reduce) spin += dt * WING_TURN * (1 + ag * WING_SPIN_AG) * (1 - stareK)
     gauge(cx, cy, t, look)
-    wings(cx, cy, t)
     sight(cx, cy, look, ag, focused)
 
     const basePupil = calm ? 0.6 : 0.45 - ag * 0.32
@@ -693,6 +729,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
         eye(e, sx, sy, S * 0.05 * sc, 0.3 + 0.7 * front, openOf(e, dt), pupil)
       } else {
         eye(core, sx, sy, S * 0.15, 1, openOf(core, dt), pupil)
+        wings(cx, cy, t)
       }
     }
     g.globalAlpha = 1
