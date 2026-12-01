@@ -107,10 +107,7 @@ const SHAKE_DELTA = 28
 const WRATH_POKES = 3
 const WRATH_WINDOW_MS = 2000
 const WRATH_S = 3.3
-const ROLL_S = 0.8
-const ROLL_TURNS = 2
-const ROLL_PX = 200
-const ROLL_RATE = 30
+const WRATH_SPIN = 8
 const GLITCH_MIN_S = 3
 const GLITCH_SPAN_S = 2
 const GLITCH_POOL = [Glitch.Block, Glitch.Split, Glitch.Block, Glitch.Split, Glitch.Gaze]
@@ -407,6 +404,9 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   let attentionUntil = 0
   let stareTime = 0
   let stareK = 0
+  let wrathK = 0
+  let glare = 0
+  let fury = 0
   let tiltBase: number | null = null
   let tiltAsked = false
   let scrolled = 0
@@ -709,12 +709,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     if (idle <= GLANCE_AFTER_S) w.glanceUntil = 0
 
     const since = (now - wrathAt) / 1000
-    const rolling = !reduce && since < ROLL_S
-    const whirl = (since / ROLL_S) * ROLL_TURNS * TAU
-    const roll = { x: w.sx + Math.cos(whirl) * ROLL_PX, y: w.sy + Math.sin(whirl) * ROLL_PX }
-    const target = rolling
-      ? roll
-      : since < WRATH_S
+    const target =
+      since < WRATH_S
         ? { x: mx, y: my }
         : glitch === Glitch.Gaze
           ? foreign
@@ -725,7 +721,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
       w.moy = (Math.random() - 0.5) * 2 * MICRO_PX
       w.nextMicro = 0.3 + Math.random() * 0.5
     }
-    const rate = rolling ? ROLL_RATE : idle > GLANCE_AFTER_S ? SACCADE_RATE : PURSUIT_RATE
+    const rate = idle > GLANCE_AFTER_S ? SACCADE_RATE : PURSUIT_RATE
     w.lx += (target.x + w.mox - w.lx) * Math.min(1, dt * rate)
     w.ly += (target.y + w.moy - w.ly) * Math.min(1, dt * rate)
 
@@ -820,7 +816,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     const glow = (x: number, y: number) =>
       light ? Math.max(0, 1 - Math.hypot(x - light.x, y - light.y) / REVEAL_PX) ** 2 : 0
     for (const o of orbits) {
-      if (!reduce) o.ph += dt * o.sp
+      if (!reduce) o.ph += dt * o.sp * (1 + fury * WRATH_SPIN)
       const a = o.a * D
       const b = o.b * D
       const ca = Math.cos(o.tilt + o.ph * ORBIT_TWIST)
@@ -860,8 +856,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
       const a = (i / GAUGE_TICKS) * TAU + t * 0.02
       const major = i % GAUGE_MAJOR_EVERY === 0
       const l = major ? 9 : 4
-      g.strokeStyle = major && stareK > 0.5 ? col.acc : col.ink
-      g.globalAlpha = major ? 0.35 + stareK * 0.5 : 0.15
+      g.strokeStyle = major && glare > 0.5 ? col.acc : col.ink
+      g.globalAlpha = major ? 0.35 + glare * 0.5 : 0.15
       g.beginPath()
       g.moveTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R)
       g.lineTo(cx + Math.cos(a) * (R + l), cy + Math.sin(a) * (R + l))
@@ -1068,7 +1064,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
 
   function status(calm: boolean, ag: number, focused: boolean) {
     if (away || core.lid < 0.1) return Status.Asleep
-    if (stareK > 0.5) return Status.Staring
+    if (glare > 0.5) return Status.Staring
     if (closeK > HIDING_AT) return Status.Hiding
     if (focused) return Status.Curious
     if (calm) return Status.Calm
@@ -1094,7 +1090,9 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     const focus = focusPoint()
     const focused = focus !== null
 
-    const pace = (reduce ? REDUCED_PACE : 1) * (1 + ag * 5) * (1 - stareK)
+    const since = (now - wrathAt) / 1000
+    fury = since < WRATH_S && !reduce ? (1 - since / WRATH_S) ** 2 : 0
+    const pace = (reduce ? REDUCED_PACE : 1) * (1 + ag * 5) * (1 - stareK) * (1 + fury * WRATH_SPIN)
     T += dt * pace
     const t = now / 1000
     if (glitch && now > glitchUntil) {
@@ -1124,8 +1122,10 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     const near = Math.hypot(mx - cx, my - cy) / S
     const present = !away && (!coarse || touching) && dragA === null
     stareTime = present && near < STARE_RADIUS ? stareTime + dt : 0
-    const wrath = now - wrathAt < WRATH_S * 1000
-    stareK += ((stareTime > STARE_S || wrath ? 1 : 0) - stareK) * Math.min(1, dt * STARE_RATE)
+    const wrath = since < WRATH_S
+    stareK += ((stareTime > STARE_S ? 1 : 0) - stareK) * Math.min(1, dt * STARE_RATE)
+    wrathK += ((wrath ? 1 : 0) - wrathK) * Math.min(1, dt * STARE_RATE * 3)
+    glare = Math.max(stareK, wrathK)
     const closeTo =
       present && !wrath ? 1 - smooth((near - CLOSE_NEAR) / (CLOSE_FAR - CLOSE_NEAR)) : 0
     closeK += (closeTo - closeK) * Math.min(1, dt * (closeTo > closeK ? CLOSE_RATE : OPEN_RATE))
@@ -1149,8 +1149,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     const py = parY * PARALLAX_PX
     const basePupil = calm ? 0.6 : 0.45 - ag * 0.32
     const pupil =
-      stareK > 0
-        ? basePupil + (PUPIL_STARE - basePupil) * stareK
+      glare > 0
+        ? basePupil + (PUPIL_STARE - basePupil) * glare
         : focused
           ? PUPIL_CURIOUS
           : basePupil
@@ -1214,9 +1214,9 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     interfere(cx, cy)
 
     const soothe = now > panicUntil && now < panicUntil + SOOTHE_S * 1000
-    msg += (((calm || soothe) && stareK < 0.01 ? 1 : 0) - msg) * Math.min(1, dt * 1.5)
+    msg += (((calm || soothe) && glare < 0.01 ? 1 : 0) - msg) * Math.min(1, dt * 1.5)
     caption(CALM_MESSAGE, col.ink, msg, cx, cy, t)
-    caption(STARE_MESSAGE, col.acc, stareK, cx, cy, t)
+    caption(STARE_MESSAGE, col.acc, glare, cx, cy, t)
 
     const noise = glitch !== null && glitch !== Glitch.Gaze
     onTick({ status: status(calm, ag, focused), x: mx / W, y: my / H, v: ag, noise })
