@@ -64,9 +64,13 @@
   button {
     font: inherit;
     color: var(--ink);
-    background: transparent;
-    border: 1px solid var(--ink);
+    background: var(--glass);
+    backdrop-filter: blur(12px) saturate(160%);
+    border: 1px solid var(--glass-line);
     border-radius: 999px;
+    box-shadow:
+      inset 0 1px 0 var(--glass-edge),
+      0 8px 24px var(--glass-shadow);
     min-height: 44px;
     padding: 0 20px;
     cursor: pointer;
@@ -74,6 +78,18 @@
     align-items: center;
     gap: 10px;
     pointer-events: auto;
+    transition: transform 100ms ease-out;
+  }
+
+  button:active {
+    transform: scale(0.97);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    button {
+      background: var(--bg);
+      backdrop-filter: none;
+    }
   }
 
   button:focus-visible {

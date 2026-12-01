@@ -559,16 +559,13 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const parent = n.parentElement
       if (!n.textContent?.trim() || !parent || SKIP_TEXT.has(parent.tagName)) continue
+      if (parent.closest('button')) continue
 
       range.selectNodeContents(n)
       for (const r of range.getClientRects()) {
         if (r.width > 0 && r.height > 0)
           found.push({ l: r.left, t: r.top, r: r.right, b: r.bottom })
       }
-    }
-    for (const el of document.querySelectorAll('button')) {
-      const r = el.getBoundingClientRect()
-      found.push({ l: r.left, t: r.top, r: r.right, b: r.bottom })
     }
     boxes = found
   }
