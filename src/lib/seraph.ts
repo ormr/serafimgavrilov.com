@@ -5,7 +5,6 @@ export const Status = {
   Curious: 'curious',
   Staring: 'staring',
   Hiding: 'hiding',
-  Sulking: 'sulking',
   Asleep: 'asleep',
 } as const
 
@@ -16,7 +15,6 @@ export type TReading = {
   x: number
   y: number
   v: number
-  trust: number
 }
 
 export type TVec3 = [number, number, number]
@@ -96,25 +94,6 @@ const FLING_BUZZ = 3
 const BUZZ_MS = 8
 const SNAP_AT = 0.9
 const SHAKE_DELTA = 28
-const TRUST_KEY = 'seraph-trust'
-const TRUST_RECALL = 0.7
-const TRUST_GAIN_S = 25
-const TRUST_SCARE = 0.8
-const TRUST_POKE = 0.08
-const TRUST_FOLLOW = 2
-const GENTLE_SV = 0.08
-const SCARE_SV = 0.35
-const PEEKABOO = 0.6
-const PEEKABOO_AFTER_S = 1.2
-const PEEKABOO_IN = 1.5
-const PEEKABOO_OUT = 12
-const SLOW_BLINK_AT = 0.7
-const SLOW_BLINK_S = 1.4
-const SLOW_BLINK_EVERY_S = 7
-const SULK_POKES = 3
-const SULK_WINDOW_MS = 2000
-const SULK_S = 3
-const SULK_LID = 0.55
 const PANIC_S = 2.5
 const SOOTHE_S = 2.5
 export const MAX_FRAME_S = 0.05
@@ -224,14 +203,6 @@ export function createRings() {
     { r: 0.8, tx: 0.2, ty: 1.1, wx: -0.08, wy: 0.13, sp: -0.5, n: 6, ph: 1, ax: 0, ay: 0 },
     { r: 0.62, tx: 0.9, ty: -0.6, wx: 0.15, wy: -0.05, sp: 0.7, n: 4, ph: 2, ax: 0, ay: 0 },
   ]
-}
-
-function loadTrust() {
-  try {
-    return Number(localStorage.getItem(TRUST_KEY) ?? 0) * TRUST_RECALL || 0
-  } catch {
-    return 0
-  }
 }
 
 function feather(g: CanvasRenderingContext2D, L: number, W: number, o: TFeather) {
@@ -383,13 +354,6 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   let snapped = false
   let panicUntil = 0
   let lastAcc: TVec3 | null = null
-  let trust = loadTrust()
-  let stillFor = 0
-  let peekK = 0
-  let slowT = 0
-  let nextSlow = SLOW_BLINK_EVERY_S
-  let pokes: number[] = []
-  let sulkUntil = 0
   let lastScroll = scrollY
   let dpr = 1
   let spin = 0
@@ -427,7 +391,6 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
 
   return () => {
     cancelAnimationFrame(raf)
-    saveTrust()
     resize.disconnect()
     dark.removeEventListener('change', readCol)
     removeEventListener('pointermove', onPointer)
@@ -537,29 +500,11 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     if (coarse && !tiltAsked && needsTiltPermission()) askTilt()
 
     const hit = watchers.find((w) => Math.hypot(w.sx - mx, w.sy - my) < w.r + HIT_SLOP_PX)
-    if (hit || d < DRAG_MIN) poke(e.timeStamp)
     if (!hit || reduce) return
 
     hit.flinch = FLINCH_S
     attention = { x: hit.sx, y: hit.sy }
     attentionUntil = performance.now() + ATTENTION_S * 1000
-  }
-
-  function poke(at: number) {
-    trust = Math.max(0, trust - TRUST_POKE)
-    pokes = [...pokes.filter((p) => at - p < SULK_WINDOW_MS), at]
-    if (pokes.length < SULK_POKES) return
-
-    sulkUntil = performance.now() + SULK_S * 1000
-    pokes = []
-  }
-
-  function saveTrust() {
-    try {
-      localStorage.setItem(TRUST_KEY, trust.toFixed(3))
-    } catch {
-      return
-    }
   }
 
   function onPointerUp(e: PointerEvent) {
@@ -611,7 +556,6 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   function onVisibility() {
     if (document.hidden) {
       for (const w of watchers) w.lid = 0
-      saveTrust()
       return
     }
     wake()
@@ -672,25 +616,20 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     }
     if (idle <= GLANCE_AFTER_S) w.glanceUntil = 0
 
-    const sulking = now < sulkUntil
-    const shun = { x: 2 * w.sx - mx, y: 2 * w.sy - my }
-    const target = sulking
-      ? shun
-      : (focus ?? others ?? (now < w.glanceUntil ? w.glance : { x: mx, y: my }))
+    const target = focus ?? others ?? (now < w.glanceUntil ? w.glance : { x: mx, y: my })
     const rate = idle > GLANCE_AFTER_S ? SACCADE_RATE : PURSUIT_RATE
     w.lx += (target.x - w.lx) * Math.min(1, dt * rate)
     w.ly += (target.y - w.ly) * Math.min(1, dt * rate)
 
     const awake = !away && (now - wakeAt) / 1000 >= w.delay
-    const want = awake ? (sulking ? Math.min(lidCap, SULK_LID) : lidCap) : 0
+    const want = awake ? lidCap : 0
     w.lid += (want - w.lid) * Math.min(1, dt * (want > w.lid ? LID_OPEN_RATE : LID_CLOSE_RATE))
     w.flinch = Math.max(0, w.flinch - dt)
   }
 
   function openOf(w: TGaze, dt: number) {
     const blink = openness(w, dt)
-    const slow = w === core && slowT > 0 ? 1 - Math.sin((Math.PI * slowT) / SLOW_BLINK_S) : 1
-    return w.flinch > 0 ? 0.05 : blink * w.lid * slow
+    return w.flinch > 0 ? 0.05 : blink * w.lid
   }
 
   function eye(
@@ -858,7 +797,6 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   function status(calm: boolean, ag: number, focused: boolean) {
     if (away || core.lid < 0.1) return Status.Asleep
     if (stareK > 0.5) return Status.Staring
-    if (performance.now() < sulkUntil) return Status.Sulking
     if (closeK > HIDING_AT) return Status.Hiding
     if (focused) return Status.Curious
     if (calm) return Status.Calm
@@ -896,10 +834,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
       cx += Math.cos(t * 0.5) * 5
       cy += Math.sin(t * 0.8) * 8
     }
-    const pull = 1 + trust * TRUST_FOLLOW
-    const reach = FOLLOW_LIMIT_PX * pull
-    cx += Math.max(-reach, Math.min(reach, (mx - cx) * 0.02 * pull))
-    cy += Math.max(-reach, Math.min(reach, (my - cy) * 0.02 * pull))
+    cx += Math.max(-FOLLOW_LIMIT_PX, Math.min(FOLLOW_LIMIT_PX, (mx - cx) * 0.02))
+    cy += Math.max(-FOLLOW_LIMIT_PX, Math.min(FOLLOW_LIMIT_PX, (my - cy) * 0.02))
 
     ox = cx
     oy = cy
@@ -907,25 +843,13 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     const present = !away && (!coarse || touching) && dragA === null
     stareTime = present && near < STARE_RADIUS ? stareTime + dt : 0
     stareK += ((stareTime > STARE_S ? 1 : 0) - stareK) * Math.min(1, dt * STARE_RATE)
-    const nearby = present && near < CLOSE_FAR
-    if (nearby && sv < GENTLE_SV) trust = Math.min(1, trust + dt / TRUST_GAIN_S)
-    if (nearby && sv > SCARE_SV) trust = Math.max(0, trust - dt * sv * TRUST_SCARE)
-    const shy = Math.max(1 - trust, Math.min(1, sv * 2))
-    const closeTo = present ? (1 - smooth((near - CLOSE_NEAR) / (CLOSE_FAR - CLOSE_NEAR))) * shy : 0
+    const closeTo = present ? 1 - smooth((near - CLOSE_NEAR) / (CLOSE_FAR - CLOSE_NEAR)) : 0
     closeK += (closeTo - closeK) * Math.min(1, dt * (closeTo > closeK ? CLOSE_RATE : OPEN_RATE))
     if (closeK > SNAP_AT && !snapped) buzz()
     snapped = closeK > SNAP_AT || (snapped && closeK > 0.5)
     const turn = Math.atan2(my - cy, mx - cx) - aim
     aim += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * AIM_RATE)
-    stillFor = sv < GENTLE_SV ? stillFor + dt : 0
-    const peekTo = closeK > HIDING_AT && stillFor > PEEKABOO_AFTER_S ? 1 : 0
-    peekK += (peekTo - peekK) * Math.min(1, dt * (peekTo > peekK ? PEEKABOO_IN : PEEKABOO_OUT))
-    peek = Math.max(PEEK * smooth((near - CLOSE_NEAR) / PEEK_RANGE), peekK * PEEKABOO)
-    if (slowT > 0) slowT = Math.max(0, slowT - dt)
-    else if (trust > SLOW_BLINK_AT && closeK < 0.3 && (nextSlow -= dt) <= 0) {
-      slowT = SLOW_BLINK_S
-      nextSlow = SLOW_BLINK_EVERY_S * (1 + Math.random())
-    }
+    peek = PEEK * smooth((near - CLOSE_NEAR) / PEEK_RANGE)
 
     for (const w of watchers) steer(w, now, dt, idle, focus)
     const look = { x: core.lx, y: core.ly }
@@ -1009,7 +933,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     caption(CALM_MESSAGE, col.ink, msg, cx, cy)
     caption(STARE_MESSAGE, col.acc, stareK, cx, cy)
 
-    onTick({ status: status(calm, ag, focused), x: mx / W, y: my / H, v: ag, trust })
+    onTick({ status: status(calm, ag, focused), x: mx / W, y: my / H, v: ag })
     raf = requestAnimationFrame(frame)
   }
 }
