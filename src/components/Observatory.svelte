@@ -17,7 +17,7 @@
 
   const readout = $derived(
     reading
-      ? `observer · ${reading.status} · x ${reading.x.toFixed(3)} y ${reading.y.toFixed(3)} · v ${reading.v.toFixed(2)}`
+      ? `observer · ${reading.status} · x ${reading.x.toFixed(3)} y ${reading.y.toFixed(3)} · v ${reading.v.toFixed(2)} · trust ${reading.trust.toFixed(2)}`
       : `observer · ${Status.Calm}`,
   )
   const label = $derived.by(() => {
