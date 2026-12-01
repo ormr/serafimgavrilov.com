@@ -102,6 +102,7 @@ const TILT_MOVE_PX = 8
 const HIT_SLOP_PX = 10
 const PUPIL_CURIOUS = 0.75
 const PUPIL_STARE = 0.85
+const LID_SAG = 0.35
 const WINGS = 6
 const WING_FEATHERS = 8
 const WING_ROOT = 0.2
@@ -526,13 +527,14 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     w.sy = ey
     w.r = re * 1.7
     const wd = re * 1.7
-    const h = re * 1.45 * Math.max(0.04, open)
+    const h = re * 1.45
+    const low = h * (LID_SAG + (1 - LID_SAG) * open)
     g.save()
     g.globalAlpha = alpha
     g.beginPath()
     g.moveTo(ex - wd, ey)
-    g.quadraticCurveTo(ex, ey - h, ex + wd, ey)
-    g.quadraticCurveTo(ex, ey + h, ex - wd, ey)
+    g.quadraticCurveTo(ex, ey + low - 2 * h * open, ex + wd, ey)
+    g.quadraticCurveTo(ex, ey + low, ex - wd, ey)
     g.closePath()
     g.fillStyle = col.bg
     g.fill()
