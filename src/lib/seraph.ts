@@ -111,6 +111,32 @@ const GLITCH_POOL = [Glitch.Block, Glitch.Split, Glitch.Block, Glitch.Split, Gli
 const GLITCH_S = { block: 0.35, split: 0.35, gaze: 2.2 } satisfies Record<TGlitch, number>
 const GLITCH_REACH = 1.32
 const GLITCH_PAD_PX = 24
+const VOICE_SCALE = 0.12
+const VOICE_MIN_PX = 18
+const VOICE_TRACKING = 0.08
+const FLICKER_HZ = 12
+const SWAP_P = 0.025
+const JITTER_P = 0.05
+const DROP_P = 0.012
+const JITTER_PX = 1.5
+const LOUD = 4
+const SLICE_PX = 3
+const FRINGE_PX = 2
+const FRINGE_ALPHA = 0.6
+const MULTIOCULAR = 'ꙮ'
+const LOOKALIKES: Record<string, string> = {
+  A: 'Α',
+  B: 'Β',
+  E: 'Ε',
+  F: 'Ϝ',
+  I: 'Ι',
+  N: 'Ν',
+  O: MULTIOCULAR,
+  R: 'Я',
+  S: 'Ѕ',
+  T: 'Τ',
+  Y: 'Υ',
+}
 const BLOCK_PX = 12
 const BLOCK_SLICES = 14
 const BLOCK_SPREAD = 1.1
@@ -200,6 +226,10 @@ const ORBIT_TWIST = 0.2
 const ORBIT_EYE = 0.07
 const REVEAL_PX = 220
 
+const hash = (i: number, k: number, salt: number) => {
+  const x = Math.sin(i * 127.1 + k * 311.7 + salt * 74.7) * 43758.5453
+  return x - Math.floor(x)
+}
 const vane = (u: number) => Math.max(0, Math.sin(Math.PI * u ** 1.35)) ** 0.75
 
 export function rot(x: number, y: number, z: number, ax: number, ay: number, az: number): TVec3 {
@@ -330,7 +360,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
   const coarse = matchMedia('(pointer: coarse)').matches
   const dark = matchMedia('(prefers-color-scheme: dark)')
-  const col = { bg: '', ink: '', acc: '', font: '' }
+  const col = { bg: '', ink: '', acc: '', voice: '' }
   const rings = createRings()
   const eyes: TLiveEye[] = rings.flatMap((ring) =>
     Array.from({ length: ring.n }, (_, k) => ({
@@ -474,7 +504,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     col.bg = cs.backgroundColor
     col.ink = cs.color
     col.acc = cs.getPropertyValue('--acc').trim()
-    col.font = cs.fontFamily
+    col.voice = getComputedStyle(document.documentElement).getPropertyValue('--font-seraph').trim()
+    void document.fonts.load(`${VOICE_MIN_PX}px ${col.voice}`)
     sprite = wingSprite(S, dpr, col.ink, col.bg)
   }
 
@@ -837,15 +868,94 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     g.restore()
   }
 
-  function caption(text: string, color: string, alpha: number, cx: number, cy: number) {
+  function caption(text: string, color: string, alpha: number, cx: number, cy: number, t: number) {
     if (!g || alpha <= 0.01) return
 
+    const size = Math.round(Math.max(VOICE_MIN_PX, S * VOICE_SCALE))
+    const track = size * VOICE_TRACKING
+    const loud = glitch === Glitch.Block || glitch === Glitch.Split
+    const gain = loud ? LOUD : 1
+    const k = Math.floor(t * FLICKER_HZ)
+    const y = cy + S * 1.32 + Math.max(28, S * 0.2)
+    g.save()
+    g.font = `${size}px ${col.voice}`
+    g.textAlign = 'left'
+    const widths = [...text].map((c) => g?.measureText(c).width ?? 0)
+    const total = widths.reduce((a, w) => a + w + track, -track)
+    const glyphs = [...text].flatMap((c, i) => {
+      if (c === ' ' || hash(i, k, 3) < DROP_P * gain) return []
+
+      const x = cx - total / 2 + widths.slice(0, i).reduce((a, w) => a + w + track, 0)
+      const shake = hash(i, k, 2) < JITTER_P * gain
+      return [
+        {
+          c: hash(i, k, 1) < SWAP_P * gain ? (LOOKALIKES[c] ?? c) : c,
+          x: x + (shake ? (hash(i, k, 4) - 0.5) * 2 * JITTER_PX : 0),
+          y: y + (shake ? (hash(i, k, 5) - 0.5) * 2 * JITTER_PX : 0),
+          w: widths[i],
+        },
+      ]
+    })
+    const draw = (ox: number, fill: string) => {
+      for (const p of glyphs) {
+        if (p.c === MULTIOCULAR) multiocular(p.x + ox, p.y, p.w, size, fill)
+        else {
+          g?.fillText(p.c, p.x + ox, p.y)
+        }
+      }
+    }
+    if (loud) {
+      g.globalAlpha = alpha * FRINGE_ALPHA
+      g.fillStyle = col.acc
+      draw(FRINGE_PX * (hash(0, k, 6) < 0.5 ? -1 : 1), col.acc)
+    }
     g.globalAlpha = alpha
     g.fillStyle = color
-    g.font = `600 ${Math.round(Math.max(14, S * 0.1))}px ${col.font}`
-    g.textAlign = 'center'
-    g.fillText(text, cx, cy + S * 1.32 + Math.max(28, S * 0.2))
-    g.globalAlpha = 1
+    if (loud) {
+      const cut = y - size * 0.35
+      const shift = (hash(1, k, 7) - 0.5) * 2 * SLICE_PX
+      g.save()
+      g.beginPath()
+      g.rect(0, 0, W, cut)
+      g.clip()
+      draw(shift, color)
+      g.restore()
+      g.save()
+      g.beginPath()
+      g.rect(0, cut, W, H - cut)
+      g.clip()
+      draw(-shift, color)
+      g.restore()
+    } else {
+      draw(0, color)
+    }
+    g.restore()
+  }
+
+  function multiocular(x: number, y: number, w: number, size: number, fill: string) {
+    if (!g) return
+
+    const rx = w * 0.42
+    const ry = size * 0.36
+    const mx0 = x + w / 2
+    const my0 = y - ry
+    g.save()
+    g.strokeStyle = fill
+    g.lineWidth = Math.max(1, size * 0.05)
+    g.beginPath()
+    g.ellipse(mx0, my0, rx, ry, 0, 0, TAU)
+    g.stroke()
+    const dot = Math.max(0.8, size * 0.035)
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * TAU
+      g.beginPath()
+      g.arc(mx0 + Math.cos(a) * rx * 0.55, my0 + Math.sin(a) * ry * 0.55, dot, 0, TAU)
+      g.fill()
+    }
+    g.beginPath()
+    g.arc(mx0, my0, dot * 1.3, 0, TAU)
+    g.fill()
+    g.restore()
   }
 
   function region(cx: number, cy: number) {
@@ -1082,8 +1192,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
 
     const soothe = now > panicUntil && now < panicUntil + SOOTHE_S * 1000
     msg += (((calm || soothe) && stareK < 0.01 ? 1 : 0) - msg) * Math.min(1, dt * 1.5)
-    caption(CALM_MESSAGE, col.ink, msg, cx, cy)
-    caption(STARE_MESSAGE, col.acc, stareK, cx, cy)
+    caption(CALM_MESSAGE, col.ink, msg, cx, cy, t)
+    caption(STARE_MESSAGE, col.acc, stareK, cx, cy, t)
 
     const noise = glitch !== null && glitch !== Glitch.Gaze
     onTick({ status: status(calm, ag, focused), x: mx / W, y: my / H, v: ag, noise })
