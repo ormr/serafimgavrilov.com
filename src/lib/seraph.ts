@@ -16,6 +16,7 @@ export type TReading = {
   x: number
   y: number
   v: number
+  noise: boolean
 }
 
 export type TVec3 = [number, number, number]
@@ -66,6 +67,10 @@ type TItem =
 
 type TOrbit = { a: number; b: number; tilt: number; sp: number; n: number }
 
+type TGlitch = (typeof Glitch)[keyof typeof Glitch]
+
+type TRegion = { x: number; y: number; w: number; h: number }
+
 type TFeather = { step: number; barb: number; rachis: number; contour: number }
 
 type TSprite = { c: HTMLCanvasElement; x: number; y: number; w: number; h: number }
@@ -73,6 +78,7 @@ type TSprite = { c: HTMLCanvasElement; x: number; y: number; w: number; h: numbe
 type TOrientationPermission = { requestPermission?: () => Promise<PermissionState> }
 
 export const TAU = Math.PI * 2
+const Glitch = { Tear: 'tear', Split: 'split', Freeze: 'freeze', Gaze: 'gaze' } as const
 export const MAX_DPR = 2
 const MOBILE_WIDTH = 600
 const MOBILE_GUTTER_PX = 16
@@ -99,6 +105,30 @@ const SULK_POKES = 3
 const SULK_WINDOW_MS = 2000
 const SULK_S = 3
 const SULK_LID = 0.55
+const GLITCH_MIN_S = 40
+const GLITCH_SPAN_S = 80
+const GLITCH_POOL = [
+  Glitch.Tear,
+  Glitch.Split,
+  Glitch.Freeze,
+  Glitch.Tear,
+  Glitch.Split,
+  Glitch.Gaze,
+]
+const GLITCH_S = { tear: 0.25, split: 0.35, freeze: 0.5, gaze: 2.2 } satisfies Record<
+  TGlitch,
+  number
+>
+const GLITCH_REACH = 1.32
+const GLITCH_PAD_PX = 24
+const TEAR_BANDS = 7
+const TEAR_MIN_PX = 3
+const TEAR_SPAN_PX = 22
+const TEAR_SHIFT = 0.35
+const SPLIT_PX = 6
+const SPLIT_ALPHA = 0.7
+const SPLIT_CONTRAST = 2
+const GAZE_FAR = 3
 const PANIC_S = 2.5
 const SOOTHE_S = 2.5
 export const MAX_FRAME_S = 0.05
@@ -361,6 +391,13 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   let lastAcc: TVec3 | null = null
   let pokes: number[] = []
   let sulkUntil = 0
+  let glitch: TGlitch | null = null
+  let glitchUntil = 0
+  let nextGlitch = performance.now() + (GLITCH_MIN_S + Math.random() * GLITCH_SPAN_S) * 1000
+  let foreign: TPoint = { x: 0, y: 0 }
+  let frozen: TRegion | null = null
+  const scratch = document.createElement('canvas')
+  const freezer = document.createElement('canvas')
   let lastScroll = scrollY
   let dpr = 1
   let spin = 0
@@ -634,9 +671,12 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
 
     const sulking = now < sulkUntil
     const shun = { x: 2 * w.sx - mx, y: 2 * w.sy - my }
-    const target = sulking
-      ? shun
-      : (focus ?? others ?? (now < w.glanceUntil ? w.glance : { x: mx, y: my }))
+    const target =
+      glitch === Glitch.Gaze
+        ? foreign
+        : sulking
+          ? shun
+          : (focus ?? others ?? (now < w.glanceUntil ? w.glance : { x: mx, y: my }))
     const rate = idle > GLANCE_AFTER_S ? SACCADE_RATE : PURSUIT_RATE
     w.lx += (target.x - w.lx) * Math.min(1, dt * rate)
     w.ly += (target.y - w.ly) * Math.min(1, dt * rate)
@@ -814,6 +854,64 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     g.globalAlpha = 1
   }
 
+  function region(cx: number, cy: number) {
+    const R = S * GLITCH_REACH + GLITCH_PAD_PX
+    const x = Math.max(0, Math.floor((cx - R) * dpr))
+    const y = Math.max(0, Math.floor((cy - R) * dpr))
+    const w = Math.min(cv.width, Math.ceil((cx + R) * dpr)) - x
+    const h = Math.min(cv.height, Math.ceil((cy + R) * dpr)) - y
+    return { x, y, w, h } satisfies TRegion
+  }
+
+  function grab(into: HTMLCanvasElement, r: TRegion) {
+    into.width = r.w
+    into.height = r.h
+    const c = into.getContext('2d')
+    c?.drawImage(cv, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h)
+    return c
+  }
+
+  function interfere(cx: number, cy: number) {
+    if (!g || !glitch || glitch === Glitch.Gaze) return
+
+    g.save()
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    if (glitch === Glitch.Freeze) {
+      if (!frozen) {
+        frozen = region(cx, cy)
+        grab(freezer, frozen)
+      }
+      g.clearRect(frozen.x, frozen.y, frozen.w, frozen.h)
+      g.drawImage(freezer, frozen.x, frozen.y)
+    } else if (glitch === Glitch.Tear) {
+      const r = region(cx, cy)
+      grab(scratch, r)
+      for (let i = 0; i < TEAR_BANDS; i++) {
+        const by = Math.random() * r.h
+        const bh = (TEAR_MIN_PX + Math.random() * TEAR_SPAN_PX) * dpr
+        const shift = (Math.random() - 0.5) * S * TEAR_SHIFT * dpr
+        g.clearRect(r.x, r.y + by, r.w, bh)
+        g.drawImage(scratch, 0, by, r.w, bh, r.x + shift, r.y + by, r.w, bh)
+      }
+    } else {
+      const r = region(cx, cy)
+      const c = grab(scratch, r)
+      if (c) {
+        c.globalCompositeOperation = dark.matches ? 'multiply' : 'screen'
+        c.fillStyle = col.acc
+        c.fillRect(0, 0, r.w, r.h)
+        for (let i = 0; i < SPLIT_CONTRAST; i++) c.drawImage(scratch, 0, 0)
+        c.globalCompositeOperation = 'destination-in'
+        c.drawImage(cv, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h)
+      }
+      const side = Math.random() < 0.5 ? -1 : 1
+      g.globalCompositeOperation = dark.matches ? 'lighter' : 'multiply'
+      g.globalAlpha = SPLIT_ALPHA
+      g.drawImage(scratch, r.x + side * SPLIT_PX * dpr, r.y)
+    }
+    g.restore()
+  }
+
   function status(calm: boolean, ag: number, focused: boolean) {
     if (away || core.lid < 0.1) return Status.Asleep
     if (stareK > 0.5) return Status.Staring
@@ -846,6 +944,17 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     const pace = (reduce ? REDUCED_PACE : 1) * (1 + ag * 5) * (1 - stareK)
     T += dt * pace
     const t = now / 1000
+    if (glitch && now > glitchUntil) {
+      glitch = null
+      frozen = null
+    }
+    if (!glitch && now > nextGlitch) {
+      glitch = reduce ? Glitch.Gaze : GLITCH_POOL[Math.floor(Math.random() * GLITCH_POOL.length)]
+      glitchUntil = now + GLITCH_S[glitch] * 1000
+      nextGlitch = glitchUntil + (GLITCH_MIN_S + Math.random() * GLITCH_SPAN_S) * 1000
+      const a = Math.random() * TAU
+      foreign = { x: W / 2 + Math.cos(a) * W * GAZE_FAR, y: H / 2 + Math.sin(a) * H * GAZE_FAR }
+    }
     g.clearRect(0, 0, W, H)
 
     const mobile = W < MOBILE_WIDTH
@@ -948,13 +1057,15 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
       }
     }
     g.globalAlpha = 1
+    interfere(cx, cy)
 
     const soothe = now > panicUntil && now < panicUntil + SOOTHE_S * 1000
     msg += (((calm || soothe) && stareK < 0.01 ? 1 : 0) - msg) * Math.min(1, dt * 1.5)
     caption(CALM_MESSAGE, col.ink, msg, cx, cy)
     caption(STARE_MESSAGE, col.acc, stareK, cx, cy)
 
-    onTick({ status: status(calm, ag, focused), x: mx / W, y: my / H, v: ag })
+    const noise = glitch !== null && glitch !== Glitch.Gaze
+    onTick({ status: status(calm, ag, focused), x: mx / W, y: my / H, v: ag, noise })
     raf = requestAnimationFrame(frame)
   }
 }
