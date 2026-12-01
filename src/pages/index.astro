@@ -104,17 +104,32 @@ const person = {
   }
 
   .links a {
-    color: var(--ink);
+    color: var(--mute);
     text-decoration: none;
-    border-bottom: 1px solid var(--mute);
-    padding: 10px 0 2px;
+    padding: 10px 0;
     pointer-events: auto;
+    transition: color 150ms ease-out;
+  }
+
+  .links a::after {
+    content: ' ↗';
+    opacity: 0;
+    transition: opacity 150ms ease-out;
   }
 
   .links a:hover,
   .links a:focus-visible {
-    border-color: var(--acc);
-    outline: none;
+    color: var(--acc-ink);
+  }
+
+  .links a:hover::after,
+  .links a:focus-visible::after {
+    opacity: 1;
+  }
+
+  .links a:focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 3px;
   }
 
   .note {
