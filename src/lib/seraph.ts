@@ -124,7 +124,9 @@ const PIVOT = 0.52
 const SHUTTER = 0.95
 const PEEK = 0.45
 const GAP_WIDTH = 0.55
-const GAP_SHIFT = 0
+const PEEK_RANGE = 0.5
+const AIM_RATE = 4
+const CLOSED_SPIN = 0.85
 const STARE_RADIUS = 0.25
 const HIDING_AT = 0.6
 const PRIMARY = { step: 2.8, barb: 0.13, rachis: 0.5, contour: 0.55 } satisfies TFeather
@@ -301,6 +303,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   let spin = 0
   let sprite: TSprite | null = null
   let closeK = 0
+  let aim = 0
+  let peek = 0
   let touching = false
 
   for (const w of watchers) {
@@ -563,13 +567,11 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     if (!g || !sprite) return
 
     const b = reduce ? 1 : 1 + Math.sin(t * WING_BREATH_RATE) * WING_BREATH
-    const aim = Math.atan2(my - cy, mx - cx)
-    const gap = PEEK + stareK * (1 - PEEK)
     const pivot = S * PIVOT
     for (let k = 0; k < WINGS; k++) {
       const phi = spin + (k / WINGS) * TAU
-      const d = Math.atan2(Math.sin(phi + GAP_SHIFT - aim), Math.cos(phi + GAP_SHIFT - aim))
-      const f = closeK * (1 - gap * Math.exp(-((d / GAP_WIDTH) ** 2)))
+      const d = Math.atan2(Math.sin(phi - aim), Math.cos(phi - aim))
+      const f = closeK * (1 - peek * Math.exp(-((d / GAP_WIDTH) ** 2)))
       g.save()
       g.translate(cx, cy)
       g.rotate(phi)
@@ -676,11 +678,16 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     stareK += ((stareTime > STARE_S ? 1 : 0) - stareK) * Math.min(1, dt * STARE_RATE)
     const closeTo = present ? 1 - smooth((near - CLOSE_NEAR) / (CLOSE_FAR - CLOSE_NEAR)) : 0
     closeK += (closeTo - closeK) * Math.min(1, dt * (closeTo > closeK ? CLOSE_RATE : OPEN_RATE))
+    const turn = Math.atan2(my - cy, mx - cx) - aim
+    aim += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * AIM_RATE)
+    peek = PEEK * smooth((near - CLOSE_NEAR) / PEEK_RANGE)
 
     for (const w of watchers) steer(w, now, dt, idle, focus)
     const look = { x: core.lx, y: core.ly }
 
-    if (!reduce) spin += dt * WING_TURN * (1 + ag * WING_SPIN_AG) * (1 - stareK)
+    if (!reduce) {
+      spin += dt * WING_TURN * (1 + ag * WING_SPIN_AG) * (1 - stareK) * (1 - closeK * CLOSED_SPIN)
+    }
     gauge(cx, cy, t, look)
     sight(cx, cy, look, ag, focused)
 
