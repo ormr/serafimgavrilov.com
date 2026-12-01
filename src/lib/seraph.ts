@@ -108,6 +108,8 @@ const WRATH_POKES = 3
 const WRATH_WINDOW_MS = 2000
 const WRATH_S = 3.3
 const WRATH_SPIN = 8
+const SETTLE_S = 1.5
+const WRATH_FADE = 0.75
 const GLITCH_MIN_S = 3
 const GLITCH_SPAN_S = 2
 const GLITCH_POOL = [Glitch.Block, Glitch.Split, Glitch.Block, Glitch.Split, Glitch.Gaze]
@@ -1124,11 +1126,13 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     stareTime = present && near < STARE_RADIUS ? stareTime + dt : 0
     const wrath = since < WRATH_S
     stareK += ((stareTime > STARE_S ? 1 : 0) - stareK) * Math.min(1, dt * STARE_RATE)
-    wrathK += ((wrath ? 1 : 0) - wrathK) * Math.min(1, dt * STARE_RATE * 3)
+    wrathK += ((wrath ? 1 : 0) - wrathK) * Math.min(1, dt * STARE_RATE * (wrath ? 3 : WRATH_FADE))
     glare = Math.max(stareK, wrathK)
     const closeTo =
       present && !wrath ? 1 - smooth((near - CLOSE_NEAR) / (CLOSE_FAR - CLOSE_NEAR)) : 0
-    closeK += (closeTo - closeK) * Math.min(1, dt * (closeTo > closeK ? CLOSE_RATE : OPEN_RATE))
+    const settling = since < WRATH_S + SETTLE_S
+    const closeRate = closeTo > closeK && !settling ? CLOSE_RATE : OPEN_RATE
+    closeK += (closeTo - closeK) * Math.min(1, dt * closeRate)
     if (closeK > SNAP_AT && !snapped) buzz()
     snapped = closeK > SNAP_AT || (snapped && closeK > 0.5)
     const turn = Math.atan2(my - cy, mx - cx) - aim
@@ -1216,7 +1220,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     const soothe = now > panicUntil && now < panicUntil + SOOTHE_S * 1000
     msg += (((calm || soothe) && glare < 0.01 ? 1 : 0) - msg) * Math.min(1, dt * 1.5)
     caption(CALM_MESSAGE, col.ink, msg, cx, cy, t)
-    caption(STARE_MESSAGE, col.acc, glare, cx, cy, t)
+    caption(STARE_MESSAGE, col.acc, glare * (1 - closeK), cx, cy, t)
 
     const noise = glitch !== null && glitch !== Glitch.Gaze
     onTick({ status: status(calm, ag, focused), x: mx / W, y: my / H, v: ag, noise })
