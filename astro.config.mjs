@@ -27,5 +27,15 @@ export default defineConfig({
       subsets: ['latin'],
       fallbacks: ['monospace'],
     },
+    {
+      provider: fontProviders.fontsource(),
+      name: 'IM Fell English',
+      cssVariable: '--font-seraph',
+      weights: [400],
+      styles: ['normal'],
+      display: 'swap',
+      subsets: ['latin'],
+      fallbacks: ['Georgia', 'serif'],
+    },
   ],
 })
