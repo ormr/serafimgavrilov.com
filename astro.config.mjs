@@ -5,7 +5,7 @@ import svelte from '@astrojs/svelte'
 
 export default defineConfig({
   site: 'https://serafimgavrilov.com',
-  integrations: [svelte(), sitemap()],
+  integrations: [svelte(), sitemap({ filter: (page) => !page.includes('/test') })],
   fonts: [
     {
       provider: fontProviders.fontsource(),

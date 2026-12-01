@@ -40,6 +40,7 @@ export default defineConfig(
       ],
     },
   },
+  { files: ['**/*.astro', '**/*.astro/*.ts'], rules: { 'prettier/prettier': 'off' } },
   {
     files: ['**/*.svelte', '**/*.svelte.ts'],
     languageOptions: {

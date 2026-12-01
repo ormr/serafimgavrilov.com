@@ -2,6 +2,10 @@ export const Status = {
   Calm: 'calm',
   Watching: 'watching',
   Agitated: 'agitated',
+  Curious: 'curious',
+  Staring: 'staring',
+  Hiding: 'hiding',
+  Asleep: 'asleep',
 } as const
 
 export type TStatus = (typeof Status)[keyof typeof Status]
@@ -13,9 +17,9 @@ export type TReading = {
   v: number
 }
 
-type TVec3 = [number, number, number]
+export type TVec3 = [number, number, number]
 
-type TRing = {
+export type TRing = {
   r: number
   tx: number
   ty: number
@@ -28,35 +32,110 @@ type TRing = {
   ay: number
 }
 
-type TBlinker = {
+export type TBlinker = {
   blink: number
   next: number
 }
 
-type TEye = TBlinker & {
+export type TEye = TBlinker & {
   ring: TRing
   a: number
 }
 
+type TPoint = { x: number; y: number }
+
+type TGaze = TBlinker & {
+  lx: number
+  ly: number
+  glance: TPoint
+  glanceUntil: number
+  nextGlance: number
+  lid: number
+  delay: number
+  flinch: number
+  sx: number
+  sy: number
+  r: number
+}
+
+type TLiveEye = TEye & TGaze
+
 type TItem =
-  { kind: 'dot'; p: TVec3 } | { kind: 'eye'; p: TVec3; eye: TEye } | { kind: 'core'; p: TVec3 }
+  { kind: 'dot'; p: TVec3 } | { kind: 'eye'; p: TVec3; eye: TLiveEye } | { kind: 'core'; p: TVec3 }
 
-const TAU = Math.PI * 2
-const MAX_DPR = 2
+type TFeather = { step: number; barb: number; rachis: number; contour: number }
+
+type TSprite = { c: HTMLCanvasElement; x: number; y: number; w: number; h: number }
+
+type TOrientationPermission = { requestPermission?: () => Promise<PermissionState> }
+
+export const TAU = Math.PI * 2
+export const MAX_DPR = 2
 const MOBILE_WIDTH = 600
-const MAX_FRAME_S = 0.05
+export const MAX_FRAME_S = 0.05
 const BLINK_S = 0.18
-const CALM_AFTER_S = 3.5
+export const CALM_AFTER_S = 3.5
 const AGITATED_AT = 0.35
-const MAX_SPEED_PX_S = 2500
-const REDUCED_PACE = 0.2
-const RING_SEGMENTS = 90
-const GAUGE_TICKS = 120
-const GAUGE_MAJOR_EVERY = 10
-const FOLLOW_LIMIT_PX = 20
-const CALM_MESSAGE = 'BE NOT AFRAID'
+export const MAX_SPEED_PX_S = 2500
+export const REDUCED_PACE = 0.2
+export const RING_SEGMENTS = 90
+export const GAUGE_TICKS = 120
+export const GAUGE_MAJOR_EVERY = 10
+export const FOLLOW_LIMIT_PX = 20
+export const CALM_MESSAGE = 'BE NOT AFRAID'
+const STARE_MESSAGE = 'I SEE YOU'
+const GLANCE_AFTER_S = 1.2
+const SACCADE_RATE = 28
+const PURSUIT_RATE = 10
+const LID_OPEN_RATE = 10
+const LID_CLOSE_RATE = 3
+const WAKE_SPREAD_S = 0.9
+const FLINCH_S = 0.6
+const ATTENTION_S = 1.2
+const STARE_S = 3
+const STARE_RATE = 2
+const NIGHT_FROM_H = 23
+const NIGHT_TO_H = 6
+const NIGHT_LID = 0.55
+const TILT_RANGE_DEG = 30
+const TILT_MOVE_PX = 8
+const HIT_SLOP_PX = 10
+const PUPIL_CURIOUS = 0.75
+const PUPIL_STARE = 0.85
+const WINGS = 6
+const WING_FEATHERS = 8
+const WING_ROOT = 0.2
+const WING_LEN = 0.9
+const WING_SPREAD = 0.085
+const WING_BEND = -0.22
+const WING_LINE = 0.8
+const WING_TURN = TAU / 50
+const WING_SPIN_AG = 6
+const WING_BREATH = 0.03
+const WING_BREATH_RATE = 1.3
+const WING_PAD = 1.15
+const BARB_ANGLE = 0.55
+const CLOSE_NEAR = 0.3
+const CLOSE_FAR = 1.6
+const CLOSE_RATE = 10
+const OPEN_RATE = 1.5
+const FOLD = Math.PI / 2
+const PIVOT = 0.52
+const SHUTTER = 0.95
+const PEEK = 0.45
+const GAP_WIDTH = 0.55
+const PEEK_RANGE = 0.5
+const AIM_RATE = 4
+const CLOSED_SPIN = 0.85
+const STARE_RADIUS = 0.25
+const HIDING_AT = 0.6
+const PRIMARY = { step: 2.8, barb: 0.13, rachis: 0.5, contour: 0.55 } satisfies TFeather
+const COVERT = { step: 2.4, barb: 0.12, rachis: 0.35, contour: 0.55 } satisfies TFeather
 
-function rot(x: number, y: number, z: number, ax: number, ay: number, az: number): TVec3 {
+const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x))
+const vane = (u: number) => Math.max(0, Math.sin(Math.PI * u ** 1.35)) ** 0.75
+
+export function rot(x: number, y: number, z: number, ax: number, ay: number, az: number): TVec3 {
   let c = Math.cos(az)
   let s = Math.sin(az)
   ;[x, y] = [x * c - y * s, x * s + y * c]
@@ -69,7 +148,7 @@ function rot(x: number, y: number, z: number, ax: number, ay: number, az: number
   return [x, y, z]
 }
 
-function openness(e: TBlinker, dt: number) {
+export function openness(e: TBlinker, dt: number) {
   e.next -= dt
   if (e.next <= 0 && e.blink <= 0) {
     e.blink = BLINK_S
@@ -81,7 +160,7 @@ function openness(e: TBlinker, dt: number) {
   return Math.abs(1 - 2 * (1 - e.blink / BLINK_S))
 }
 
-function createRings() {
+export function createRings() {
   return [
     { r: 1.0, tx: 1.2, ty: 0.3, wx: 0.11, wy: 0.07, sp: 0.35, n: 8, ph: 0, ax: 0, ay: 0 },
     { r: 0.8, tx: 0.2, ty: 1.1, wx: -0.08, wy: 0.13, sp: -0.5, n: 6, ph: 1, ax: 0, ay: 0 },
@@ -89,23 +168,113 @@ function createRings() {
   ]
 }
 
+function feather(g: CanvasRenderingContext2D, L: number, W: number, o: TFeather) {
+  const top: number[][] = []
+  const bot: number[][] = []
+  const reach = 1 / Math.sin(BARB_ANGLE)
+  for (let x = L * 0.12; x <= L; x += o.step) {
+    const u = x / L
+    const y = WING_BEND * L * u * (1 - u)
+    const th = Math.atan(WING_BEND * (1 - 2 * u))
+    const wt = W * 0.42 * vane(u) * reach
+    const wb = W * vane(u) * reach
+    top.push([x, y, x + Math.cos(th - BARB_ANGLE) * wt, y + Math.sin(th - BARB_ANGLE) * wt])
+    bot.push([x, y, x + Math.cos(th + BARB_ANGLE) * wb, y + Math.sin(th + BARB_ANGLE) * wb])
+  }
+
+  g.beginPath()
+  g.moveTo(0, 0)
+  for (const p of top) g.lineTo(p[2], p[3])
+  g.lineTo(L, 0)
+  for (const p of bot.toReversed()) g.lineTo(p[2], p[3])
+  g.closePath()
+  g.globalAlpha = 1
+  g.fill()
+  g.globalAlpha = o.contour
+  g.stroke()
+
+  barbs(g, top, o.barb)
+  barbs(g, bot, o.barb * 1.8)
+
+  g.globalAlpha = o.rachis
+  g.beginPath()
+  g.moveTo(0, 0)
+  g.quadraticCurveTo(L * 0.5, L * WING_BEND * 0.5, L, 0)
+  g.stroke()
+}
+
+function barbs(g: CanvasRenderingContext2D, side: number[][], alpha: number) {
+  g.globalAlpha = alpha
+  g.beginPath()
+  for (const [x, y, ex, ey] of side) {
+    g.moveTo(x, y)
+    g.lineTo(ex, ey)
+  }
+  g.stroke()
+}
+
+function fan(
+  g: CanvasRenderingContext2D,
+  count: number,
+  spread: number,
+  length: number,
+  width: number,
+  taper: number,
+  o: TFeather,
+) {
+  for (let j = 0; j < count; j++) {
+    const off = j - (count - 1) / 2
+    const L = length * (1 - Math.abs(off) * taper) * (1 - off * 0.03)
+    g.save()
+    g.rotate(off * spread)
+    feather(g, L, L * width, o)
+    g.restore()
+  }
+}
+
+function wingSprite(S: number, dpr: number, ink: string, bg: string) {
+  const reach = S * (WING_ROOT + WING_LEN) * WING_PAD
+  const x = -reach * 0.1
+  const y = -reach * 0.6
+  const w = reach * 1.1
+  const h = reach * 1.2
+  const c = document.createElement('canvas')
+  c.width = Math.ceil(w * dpr)
+  c.height = Math.ceil(h * dpr)
+  const g = c.getContext('2d')
+  if (!g) return null
+
+  g.setTransform(dpr, 0, 0, dpr, -x * dpr, -y * dpr)
+  g.strokeStyle = ink
+  g.fillStyle = bg
+  g.lineWidth = WING_LINE
+  g.translate(S * WING_ROOT, 0)
+  const L = S * WING_LEN
+  fan(g, WING_FEATHERS, WING_SPREAD, L, 0.12, 0.05, PRIMARY)
+  fan(g, WING_FEATHERS + 2, WING_SPREAD * 0.8, L * 0.48, 0.3, 0.03, COVERT)
+  fan(g, WING_FEATHERS - 1, WING_SPREAD * 0.9, L * 0.3, 0.32, 0.03, COVERT)
+  return { c, x, y, w, h } satisfies TSprite
+}
+
 export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => void) {
   const g = cv.getContext('2d')
   if (!g) return
 
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const coarse = matchMedia('(pointer: coarse)').matches
   const dark = matchMedia('(prefers-color-scheme: dark)')
   const col = { bg: '', ink: '', acc: '', font: '' }
   const rings = createRings()
-  const eyes: TEye[] = rings.flatMap((ring) =>
+  const eyes: TLiveEye[] = rings.flatMap((ring) =>
     Array.from({ length: ring.n }, (_, k) => ({
+      ...createGaze(Math.random() * 6),
       ring,
       a: (k / ring.n) * TAU,
-      blink: 0,
-      next: Math.random() * 6,
     })),
   )
-  const core: TBlinker = { blink: 0, next: 3 }
+  const core = createGaze(3)
+  core.delay = 0
+  const watchers: TGaze[] = [core, ...eyes]
 
   let W = 0
   let H = 0
@@ -120,12 +289,42 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   let T = 0
   let msg = 0
   let raf = 0
+  let away = false
+  let wakeAt = performance.now()
+  let lidCap = nightCap()
+  let focusEl: Element | null = null
+  let attention: TPoint | null = null
+  let attentionUntil = 0
+  let stareTime = 0
+  let stareK = 0
+  let tiltBase: number | null = null
+  let tiltAsked = false
+  let dpr = 1
+  let spin = 0
+  let sprite: TSprite | null = null
+  let closeK = 0
+  let aim = 0
+  let peek = 0
+  let touching = false
+
+  for (const w of watchers) {
+    w.lx = mx
+    w.ly = my
+  }
 
   const resize = new ResizeObserver(size)
   resize.observe(document.documentElement)
   dark.addEventListener('change', readCol)
   addEventListener('pointermove', onPointer)
-  addEventListener('pointerdown', onPointer)
+  addEventListener('pointerdown', onPointerDown)
+  addEventListener('pointerup', onPointerUp)
+  addEventListener('pointercancel', onPointerUp)
+  document.addEventListener('pointerover', onOver)
+  document.addEventListener('pointerout', onOut)
+  document.addEventListener('focusin', onFocusIn)
+  document.addEventListener('focusout', onFocusOut)
+  document.addEventListener('visibilitychange', onVisibility)
+  if (coarse && !needsTiltPermission()) addEventListener('deviceorientation', onTilt)
   size()
   raf = requestAnimationFrame(frame)
 
@@ -134,7 +333,38 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     resize.disconnect()
     dark.removeEventListener('change', readCol)
     removeEventListener('pointermove', onPointer)
-    removeEventListener('pointerdown', onPointer)
+    removeEventListener('pointerdown', onPointerDown)
+    removeEventListener('pointerup', onPointerUp)
+    removeEventListener('pointercancel', onPointerUp)
+    document.removeEventListener('pointerover', onOver)
+    document.removeEventListener('pointerout', onOut)
+    document.removeEventListener('focusin', onFocusIn)
+    document.removeEventListener('focusout', onFocusOut)
+    document.removeEventListener('visibilitychange', onVisibility)
+    removeEventListener('deviceorientation', onTilt)
+  }
+
+  function createGaze(next: number) {
+    return {
+      blink: 0,
+      next,
+      lx: 0,
+      ly: 0,
+      glance: { x: 0, y: 0 },
+      glanceUntil: 0,
+      nextGlance: 1 + Math.random() * 3,
+      lid: reduce ? 1 : 0,
+      delay: reduce ? 0 : Math.random() * WAKE_SPREAD_S,
+      flinch: 0,
+      sx: 0,
+      sy: 0,
+      r: 0,
+    }
+  }
+
+  function nightCap() {
+    const h = new Date().getHours()
+    return h >= NIGHT_FROM_H || h < NIGHT_TO_H ? NIGHT_LID : 1
   }
 
   function readCol() {
@@ -143,12 +373,13 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     col.ink = cs.color
     col.acc = cs.getPropertyValue('--acc').trim()
     col.font = cs.fontFamily
+    sprite = wingSprite(S, dpr, col.ink, col.bg)
   }
 
   function size() {
     if (!g) return
 
-    const dpr = Math.min(devicePixelRatio || 1, MAX_DPR)
+    dpr = Math.min(devicePixelRatio || 1, MAX_DPR)
     W = innerWidth
     H = innerHeight
     cv.width = W * dpr
@@ -158,23 +389,150 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     readCol()
   }
 
-  function onPointer(e: PointerEvent) {
-    mx = e.clientX
-    my = e.clientY
+  function moveTo(x: number, y: number) {
+    mx = x
+    my = y
     lastMove = performance.now()
   }
 
-  function eye(ex: number, ey: number, re: number, alpha: number, open: number, pupil: number) {
+  function onPointer(e: PointerEvent) {
+    moveTo(e.clientX, e.clientY)
+  }
+
+  function onPointerDown(e: PointerEvent) {
+    moveTo(e.clientX, e.clientY)
+    touching = e.pointerType !== 'mouse'
+    if (coarse && !tiltAsked && needsTiltPermission()) askTilt()
+
+    const hit = watchers.find((w) => Math.hypot(w.sx - mx, w.sy - my) < w.r + HIT_SLOP_PX)
+    if (!hit || reduce) return
+
+    hit.flinch = FLINCH_S
+    attention = { x: hit.sx, y: hit.sy }
+    attentionUntil = performance.now() + ATTENTION_S * 1000
+  }
+
+  function onPointerUp() {
+    touching = false
+  }
+
+  function onOver(e: PointerEvent) {
+    if (away) wake()
+    away = false
+    const el = e.target instanceof Element ? e.target.closest('a, button') : null
+    if (el) focusEl = el
+  }
+
+  function onOut(e: PointerEvent) {
+    if (e.pointerType === 'mouse' && !e.relatedTarget) away = true
+    if (focusEl && !(e.relatedTarget instanceof Node && focusEl.contains(e.relatedTarget))) {
+      focusEl = null
+    }
+  }
+
+  function onFocusIn(e: FocusEvent) {
+    if (e.target instanceof Element && e.target.matches('a, button')) focusEl = e.target
+  }
+
+  function onFocusOut() {
+    focusEl = null
+  }
+
+  function onVisibility() {
+    if (document.hidden) {
+      for (const w of watchers) w.lid = 0
+      return
+    }
+    wake()
+  }
+
+  function wake() {
+    wakeAt = performance.now()
+    lidCap = nightCap()
+    for (const w of watchers) if (w !== core) w.delay = reduce ? 0 : Math.random() * WAKE_SPREAD_S
+  }
+
+  function needsTiltPermission() {
+    return (
+      typeof (DeviceOrientationEvent as TOrientationPermission).requestPermission === 'function'
+    )
+  }
+
+  function askTilt() {
+    tiltAsked = true
+    const request = (DeviceOrientationEvent as TOrientationPermission).requestPermission
+    void request?.().then((state) => {
+      if (state === 'granted') addEventListener('deviceorientation', onTilt)
+    })
+  }
+
+  function onTilt(e: DeviceOrientationEvent) {
+    if (e.beta === null || e.gamma === null) return
+
+    tiltBase ??= e.beta
+    const clamp = (v: number) => Math.max(-1, Math.min(1, v / TILT_RANGE_DEG))
+    const x = W / 2 + (clamp(e.gamma) * W) / 2
+    const y = H / 2 + (clamp(e.beta - tiltBase) * H) / 2
+    if (Math.hypot(x - mx, y - my) > TILT_MOVE_PX) moveTo(x, y)
+  }
+
+  function focusPoint() {
+    if (!focusEl) return null
+
+    const r = focusEl.getBoundingClientRect()
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+  }
+
+  function steer(w: TGaze, now: number, dt: number, idle: number, focus: TPoint | null) {
+    const others = attention && now < attentionUntil && w.flinch <= 0 ? attention : null
+    w.nextGlance -= dt
+    if (!reduce && idle > GLANCE_AFTER_S && !focus && w.nextGlance <= 0) {
+      const a = Math.random() * TAU
+      const d = 80 + Math.random() * 180
+      w.glance = { x: w.sx + Math.cos(a) * d, y: w.sy + Math.sin(a) * d }
+      w.glanceUntil = now + (250 + Math.random() * 850)
+      w.nextGlance = 0.8 + Math.random() * 2.7
+    }
+    if (idle <= GLANCE_AFTER_S) w.glanceUntil = 0
+
+    const target = focus ?? others ?? (now < w.glanceUntil ? w.glance : { x: mx, y: my })
+    const rate = idle > GLANCE_AFTER_S ? SACCADE_RATE : PURSUIT_RATE
+    w.lx += (target.x - w.lx) * Math.min(1, dt * rate)
+    w.ly += (target.y - w.ly) * Math.min(1, dt * rate)
+
+    const awake = !away && (now - wakeAt) / 1000 >= w.delay
+    const want = awake ? lidCap : 0
+    w.lid += (want - w.lid) * Math.min(1, dt * (want > w.lid ? LID_OPEN_RATE : LID_CLOSE_RATE))
+    w.flinch = Math.max(0, w.flinch - dt)
+  }
+
+  function openOf(w: TGaze, dt: number) {
+    const blink = openness(w, dt)
+    return w.flinch > 0 ? 0.05 : blink * w.lid
+  }
+
+  function eye(
+    w: TGaze,
+    ex: number,
+    ey: number,
+    re: number,
+    alpha: number,
+    open: number,
+    pupil: number,
+  ) {
     if (!g) return
 
-    const w = re * 1.7
+    w.sx = ex
+    w.sy = ey
+    w.r = re * 1.7
+    const wd = re * 1.7
     const h = re * 1.45 * Math.max(0.04, open)
     g.save()
     g.globalAlpha = alpha
     g.beginPath()
-    g.moveTo(ex - w, ey)
-    g.quadraticCurveTo(ex, ey - h, ex + w, ey)
-    g.quadraticCurveTo(ex, ey + h, ex - w, ey)
+    g.moveTo(ex - wd, ey)
+    g.quadraticCurveTo(ex, ey - h, ex + wd, ey)
+    g.quadraticCurveTo(ex, ey + h, ex - wd, ey)
     g.closePath()
     g.fillStyle = col.bg
     g.fill()
@@ -183,8 +541,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     g.stroke()
     if (open > 0.15) {
       g.clip()
-      const dx = mx - ex
-      const dy = my - ey
+      const dx = w.lx - ex
+      const dy = w.ly - ey
       const d = Math.hypot(dx, dy) || 1
       const o = Math.min(1, d / 180) * re * 0.6
       const ix = ex + (dx / d) * o
@@ -205,63 +563,84 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     g.restore()
   }
 
-  function wings(cx: number, cy: number, t: number, ag: number) {
-    if (!g) return
+  function wings(cx: number, cy: number, t: number) {
+    if (!g || !sprite) return
 
-    const base = [-1.0, -0.12, 0.7]
-    const len = [1.35, 1.6, 1.2]
-    g.strokeStyle = col.ink
-    g.lineWidth = 1
-    for (const s of [-1, 1]) {
-      for (let k = 0; k < 3; k++) {
-        const flap = reduce ? 0 : Math.sin(t * (1.4 + ag * 3) + k * 0.9) * (0.07 + ag * 0.12)
-        const rx = cx + s * S * 0.12
-        const ry = cy + (k - 1) * S * 0.12
-        for (let j = 0; j < 8; j++) {
-          const spread = Math.abs(j - 3.5)
-          const a = base[k] + flap + (j - 3.5) * 0.075 * (k === 1 ? 1 : 1.2)
-          const L = S * len[k] * (1 - spread * 0.055)
-          const dx = Math.cos(a) * s
-          const dy = Math.sin(a)
-          g.globalAlpha = 0.18 + 0.1 * (1 - spread / 3.5)
-          g.beginPath()
-          g.moveTo(rx, ry)
-          g.quadraticCurveTo(
-            rx + dx * L * 0.5 - dy * s * L * 0.08,
-            ry + dy * L * 0.5 + dx * s * L * 0.08,
-            rx + dx * L,
-            ry + dy * L,
-          )
-          g.stroke()
-        }
-      }
+    const b = reduce ? 1 : 1 + Math.sin(t * WING_BREATH_RATE) * WING_BREATH
+    const pivot = S * PIVOT
+    for (let k = 0; k < WINGS; k++) {
+      const phi = spin + (k / WINGS) * TAU
+      const d = Math.atan2(Math.sin(phi - aim), Math.cos(phi - aim))
+      const f = closeK * (1 - peek * Math.exp(-((d / GAP_WIDTH) ** 2)))
+      g.save()
+      g.translate(cx, cy)
+      g.rotate(phi)
+      g.scale(b, b)
+      g.translate(pivot * (1 - SHUTTER * Math.max(0, f * 2 - 1)), 0)
+      g.rotate(Math.min(1, f * 2) * FOLD)
+      g.translate(-pivot, 0)
+      g.drawImage(sprite.c, sprite.x, sprite.y, sprite.w, sprite.h)
+      g.restore()
     }
-    g.globalAlpha = 1
   }
 
-  function gauge(cx: number, cy: number, t: number) {
+  function gauge(cx: number, cy: number, t: number, look: TPoint) {
     if (!g) return
 
     const R = S * 1.32
-    g.strokeStyle = col.ink
     g.lineWidth = 1
     for (let i = 0; i < GAUGE_TICKS; i++) {
       const a = (i / GAUGE_TICKS) * TAU + t * 0.02
       const major = i % GAUGE_MAJOR_EVERY === 0
       const l = major ? 9 : 4
-      g.globalAlpha = major ? 0.35 : 0.15
+      g.strokeStyle = major && stareK > 0.5 ? col.acc : col.ink
+      g.globalAlpha = major ? 0.35 + stareK * 0.5 : 0.15
       g.beginPath()
       g.moveTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R)
       g.lineTo(cx + Math.cos(a) * (R + l), cy + Math.sin(a) * (R + l))
       g.stroke()
     }
-    const b = Math.atan2(my - cy, mx - cx)
+    const b = Math.atan2(look.y - cy, look.x - cx)
     g.globalAlpha = 0.9
     g.strokeStyle = col.acc
     g.beginPath()
     g.arc(cx, cy, R + 14, b - 0.06, b + 0.06)
     g.stroke()
     g.globalAlpha = 1
+  }
+
+  function sight(cx: number, cy: number, look: TPoint, ag: number, focused: boolean) {
+    if (!g) return
+
+    g.save()
+    g.setLineDash(focused ? [] : [2, 6])
+    g.strokeStyle = focused ? col.acc : col.ink
+    g.globalAlpha = focused ? 0.6 : 0.18 + ag * 0.4
+    g.beginPath()
+    g.moveTo(cx, cy)
+    g.lineTo(look.x, look.y)
+    g.stroke()
+    g.restore()
+  }
+
+  function caption(text: string, color: string, alpha: number, cx: number, cy: number) {
+    if (!g || alpha <= 0.01) return
+
+    g.globalAlpha = alpha
+    g.fillStyle = color
+    g.font = `600 ${Math.round(Math.max(14, S * 0.1))}px ${col.font}`
+    g.textAlign = 'center'
+    g.fillText(text, cx, cy + S * 1.32 + Math.max(28, S * 0.2))
+    g.globalAlpha = 1
+  }
+
+  function status(calm: boolean, ag: number, focused: boolean) {
+    if (away || core.lid < 0.1) return Status.Asleep
+    if (stareK > 0.5) return Status.Staring
+    if (closeK > HIDING_AT) return Status.Hiding
+    if (focused) return Status.Curious
+    if (calm) return Status.Calm
+    return ag > AGITATED_AT ? Status.Agitated : Status.Watching
   }
 
   function frame(now: number) {
@@ -273,9 +652,13 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     lmx = mx
     lmy = my
     sv += (Math.min(v / MAX_SPEED_PX_S, 1) - sv) * Math.min(1, dt * 4)
-    const calm = (now - lastMove) / 1000 > CALM_AFTER_S
+    const idle = (now - lastMove) / 1000
+    const calm = idle > CALM_AFTER_S
     const ag = sv
-    const pace = (reduce ? REDUCED_PACE : 1) * (1 + ag * 5)
+    const focus = focusPoint()
+    const focused = focus !== null
+
+    const pace = (reduce ? REDUCED_PACE : 1) * (1 + ag * 5) * (1 - stareK)
     T += dt * pace
     const t = now / 1000
     g.clearRect(0, 0, W, H)
@@ -289,19 +672,32 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     cx += Math.max(-FOLLOW_LIMIT_PX, Math.min(FOLLOW_LIMIT_PX, (mx - cx) * 0.02))
     cy += Math.max(-FOLLOW_LIMIT_PX, Math.min(FOLLOW_LIMIT_PX, (my - cy) * 0.02))
 
-    gauge(cx, cy, t)
-    g.save()
-    g.setLineDash([2, 6])
-    g.strokeStyle = col.ink
-    g.globalAlpha = 0.18 + ag * 0.4
-    g.beginPath()
-    g.moveTo(cx, cy)
-    g.lineTo(mx, my)
-    g.stroke()
-    g.restore()
-    wings(cx, cy, t, ag)
+    const near = Math.hypot(mx - cx, my - cy) / S
+    const present = !away && (!coarse || touching)
+    stareTime = present && near < STARE_RADIUS ? stareTime + dt : 0
+    stareK += ((stareTime > STARE_S ? 1 : 0) - stareK) * Math.min(1, dt * STARE_RATE)
+    const closeTo = present ? 1 - smooth((near - CLOSE_NEAR) / (CLOSE_FAR - CLOSE_NEAR)) : 0
+    closeK += (closeTo - closeK) * Math.min(1, dt * (closeTo > closeK ? CLOSE_RATE : OPEN_RATE))
+    const turn = Math.atan2(my - cy, mx - cx) - aim
+    aim += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * AIM_RATE)
+    peek = PEEK * smooth((near - CLOSE_NEAR) / PEEK_RANGE)
 
-    const pupil = calm ? 0.6 : 0.45 - ag * 0.32
+    for (const w of watchers) steer(w, now, dt, idle, focus)
+    const look = { x: core.lx, y: core.ly }
+
+    if (!reduce) {
+      spin += dt * WING_TURN * (1 + ag * WING_SPIN_AG) * (1 - stareK) * (1 - closeK * CLOSED_SPIN)
+    }
+    gauge(cx, cy, t, look)
+    sight(cx, cy, look, ag, focused)
+
+    const basePupil = calm ? 0.6 : 0.45 - ag * 0.32
+    const pupil =
+      stareK > 0
+        ? basePupil + (PUPIL_STARE - basePupil) * stareK
+        : focused
+          ? PUPIL_CURIOUS
+          : basePupil
     const items: TItem[] = []
     for (const R of rings) {
       R.ph += dt * R.sp * pace
@@ -337,29 +733,20 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
         g.globalAlpha = 0.15 + 0.6 * front
         g.fillRect(sx - 0.75, sy - 0.75, 1.5, 1.5)
       } else if (it.kind === 'eye') {
-        eye(sx, sy, S * 0.05 * sc, 0.3 + 0.7 * front, openness(it.eye, dt), pupil)
+        const e = it.eye
+        eye(e, sx, sy, S * 0.05 * sc, 0.3 + 0.7 * front, openOf(e, dt), pupil)
       } else {
-        eye(sx, sy, S * 0.15, 1, openness(core, dt), pupil)
+        eye(core, sx, sy, S * 0.15, 1, openOf(core, dt), pupil)
+        wings(cx, cy, t)
       }
     }
     g.globalAlpha = 1
 
-    msg += ((calm ? 1 : 0) - msg) * Math.min(1, dt * 1.5)
-    if (msg > 0.01) {
-      g.globalAlpha = msg
-      g.fillStyle = col.ink
-      g.font = `600 ${Math.round(Math.max(14, S * 0.1))}px ${col.font}`
-      g.textAlign = 'center'
-      g.fillText(CALM_MESSAGE, cx, cy + S * 1.32 + Math.max(28, S * 0.2))
-      g.globalAlpha = 1
-    }
+    msg += ((calm && stareK < 0.01 ? 1 : 0) - msg) * Math.min(1, dt * 1.5)
+    caption(CALM_MESSAGE, col.ink, msg, cx, cy)
+    caption(STARE_MESSAGE, col.acc, stareK, cx, cy)
 
-    onTick({
-      status: calm ? Status.Calm : ag > AGITATED_AT ? Status.Agitated : Status.Watching,
-      x: mx / W,
-      y: my / H,
-      v: ag,
-    })
+    onTick({ status: status(calm, ag, focused), x: mx / W, y: my / H, v: ag })
     raf = requestAnimationFrame(frame)
   }
 }
