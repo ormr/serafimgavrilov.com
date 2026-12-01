@@ -81,6 +81,21 @@ const SCROLL_GAIN = 3
 const EYE_MIN_PX = 6
 const WANDER_X = 0.13
 const WANDER_Y = 0.09
+const PARALLAX_PX = 18
+const PARALLAX_ORBIT = 2.5
+const PARALLAX_GAUGE = 0.5
+const PARALLAX_RATE = 6
+const DRAG_MIN = 0.35
+const DRAG_MAX = 1.7
+const DRAG_HOLD_MS = 100
+const SPIN_FRICTION = 1.2
+const SPIN_MAX = 12
+const FLING_BUZZ = 3
+const BUZZ_MS = 8
+const SNAP_AT = 0.9
+const SHAKE_DELTA = 28
+const PANIC_S = 2.5
+const SOOTHE_S = 2.5
 export const MAX_FRAME_S = 0.05
 const BLINK_S = 0.18
 export const CALM_AFTER_S = 3.5
@@ -327,6 +342,18 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   let tiltBase: number | null = null
   let tiltAsked = false
   let scrolled = 0
+  let tiltX = 0
+  let tiltY = 0
+  let parX = 0
+  let parY = 0
+  let dragA: number | null = null
+  let dragT = 0
+  let spinV = 0
+  let ox = 0
+  let oy = 0
+  let snapped = false
+  let panicUntil = 0
+  let lastAcc: TVec3 | null = null
   let lastScroll = scrollY
   let dpr = 1
   let spin = 0
@@ -346,6 +373,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   dark.addEventListener('change', readCol)
   addEventListener('pointermove', onPointer)
   addEventListener('scroll', onScroll, { passive: true })
+  document.addEventListener('touchmove', onTouchMove, { passive: false })
   addEventListener('pointerdown', onPointerDown)
   addEventListener('pointerup', onPointerUp)
   addEventListener('pointercancel', onPointerUp)
@@ -354,7 +382,10 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   document.addEventListener('focusin', onFocusIn)
   document.addEventListener('focusout', onFocusOut)
   document.addEventListener('visibilitychange', onVisibility)
-  if (coarse && !needsTiltPermission()) addEventListener('deviceorientation', onTilt)
+  if (coarse && !needsTiltPermission()) {
+    addEventListener('deviceorientation', onTilt)
+    addEventListener('devicemotion', onMotion)
+  }
   size()
   raf = requestAnimationFrame(frame)
 
@@ -364,6 +395,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     dark.removeEventListener('change', readCol)
     removeEventListener('pointermove', onPointer)
     removeEventListener('scroll', onScroll)
+    document.removeEventListener('touchmove', onTouchMove)
+    removeEventListener('devicemotion', onMotion)
     removeEventListener('pointerdown', onPointerDown)
     removeEventListener('pointerup', onPointerUp)
     removeEventListener('pointercancel', onPointerUp)
@@ -436,10 +469,33 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
 
   function onPointer(e: PointerEvent) {
     moveTo(e.clientX, e.clientY)
+    if (dragA === null) return
+
+    const a = Math.atan2(my - oy, mx - ox)
+    const d = Math.atan2(Math.sin(a - dragA), Math.cos(a - dragA))
+    const span = Math.max(1, e.timeStamp - dragT) / 1000
+    spin += d
+    spinV = Math.max(-SPIN_MAX, Math.min(SPIN_MAX, d / span))
+    dragA = a
+    dragT = e.timeStamp
+  }
+
+  function onTouchMove(e: TouchEvent) {
+    if (dragA !== null) e.preventDefault()
+  }
+
+  function buzz() {
+    if (coarse && 'vibrate' in navigator) navigator.vibrate(BUZZ_MS)
   }
 
   function onPointerDown(e: PointerEvent) {
     moveTo(e.clientX, e.clientY)
+    const d = Math.hypot(mx - ox, my - oy) / S
+    if (d > DRAG_MIN && d < DRAG_MAX) {
+      dragA = Math.atan2(my - oy, mx - ox)
+      dragT = e.timeStamp
+      spinV = 0
+    }
     touching = e.pointerType !== 'mouse'
     if (coarse && !tiltAsked && needsTiltPermission()) askTilt()
 
@@ -451,8 +507,28 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     attentionUntil = performance.now() + ATTENTION_S * 1000
   }
 
-  function onPointerUp() {
+  function onPointerUp(e: PointerEvent) {
     touching = false
+    if (dragA === null) return
+
+    if (e.timeStamp - dragT > DRAG_HOLD_MS) spinV = 0
+    if (Math.abs(spinV) > FLING_BUZZ) buzz()
+    dragA = null
+  }
+
+  function onMotion(e: DeviceMotionEvent) {
+    const a = e.accelerationIncludingGravity
+    if (a?.x == null || a.y == null || a.z == null) return
+
+    const prev = lastAcc
+    lastAcc = [a.x, a.y, a.z]
+    if (!prev) return
+
+    const jolt = Math.abs(a.x - prev[0]) + Math.abs(a.y - prev[1]) + Math.abs(a.z - prev[2])
+    if (jolt < SHAKE_DELTA) return
+
+    panicUntil = performance.now() + PANIC_S * 1000
+    buzz()
   }
 
   function onOver(e: PointerEvent) {
@@ -503,6 +579,10 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     void request?.().then((state) => {
       if (state === 'granted') addEventListener('deviceorientation', onTilt)
     })
+    const motion = (DeviceMotionEvent as TOrientationPermission).requestPermission
+    void motion?.().then((state) => {
+      if (state === 'granted') addEventListener('devicemotion', onMotion)
+    })
   }
 
   function onTilt(e: DeviceOrientationEvent) {
@@ -510,6 +590,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
 
     tiltBase ??= e.beta
     const clamp = (v: number) => Math.max(-1, Math.min(1, v / TILT_RANGE_DEG))
+    tiltX = clamp(e.gamma)
+    tiltY = clamp(e.beta - tiltBase)
     const x = W / 2 + (clamp(e.gamma) * W) / 2
     const y = H / 2 + (clamp(e.beta - tiltBase) * H) / 2
     if (Math.hypot(x - mx, y - my) > TILT_MOVE_PX) moveTo(x, y)
@@ -731,6 +813,9 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     lmx = mx
     lmy = my
     sv += (Math.min(v / MAX_SPEED_PX_S, 1) - sv) * Math.min(1, dt * 4)
+    if (now < panicUntil) sv = 1
+    parX += (tiltX - parX) * Math.min(1, dt * PARALLAX_RATE)
+    parY += (tiltY - parY) * Math.min(1, dt * PARALLAX_RATE)
     const idle = (now - lastMove) / 1000
     const calm = idle > CALM_AFTER_S
     const ag = sv
@@ -752,12 +837,16 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     cx += Math.max(-FOLLOW_LIMIT_PX, Math.min(FOLLOW_LIMIT_PX, (mx - cx) * 0.02))
     cy += Math.max(-FOLLOW_LIMIT_PX, Math.min(FOLLOW_LIMIT_PX, (my - cy) * 0.02))
 
+    ox = cx
+    oy = cy
     const near = Math.hypot(mx - cx, my - cy) / S
-    const present = !away && (!coarse || touching)
+    const present = !away && (!coarse || touching) && dragA === null
     stareTime = present && near < STARE_RADIUS ? stareTime + dt : 0
     stareK += ((stareTime > STARE_S ? 1 : 0) - stareK) * Math.min(1, dt * STARE_RATE)
     const closeTo = present ? 1 - smooth((near - CLOSE_NEAR) / (CLOSE_FAR - CLOSE_NEAR)) : 0
     closeK += (closeTo - closeK) * Math.min(1, dt * (closeTo > closeK ? CLOSE_RATE : OPEN_RATE))
+    if (closeK > SNAP_AT && !snapped) buzz()
+    snapped = closeK > SNAP_AT || (snapped && closeK > 0.5)
     const turn = Math.atan2(my - cy, mx - cx) - aim
     aim += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * AIM_RATE)
     peek = PEEK * smooth((near - CLOSE_NEAR) / PEEK_RANGE)
@@ -768,6 +857,12 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     if (!reduce) {
       spin += dt * WING_TURN * (1 + ag * WING_SPIN_AG) * (1 - stareK) * (1 - closeK * CLOSED_SPIN)
     }
+    if (dragA === null) {
+      spin += spinV * dt
+      spinV *= Math.exp(-dt * SPIN_FRICTION)
+    }
+    const px = parX * PARALLAX_PX
+    const py = parY * PARALLAX_PX
     const basePupil = calm ? 0.6 : 0.45 - ag * 0.32
     const pupil =
       stareK > 0
@@ -780,8 +875,14 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
       x: W * (0.5 + 0.45 * Math.sin(t * WANDER_X)),
       y: H * (0.5 + 0.45 * Math.sin(t * WANDER_Y + 1)),
     }
-    halo(cx, cy, dt, present ? { x: mx, y: my } : coarse && !reduce ? wander : null, pupil)
-    gauge(cx, cy, t, look)
+    halo(
+      cx - px * PARALLAX_ORBIT,
+      cy - py * PARALLAX_ORBIT,
+      dt,
+      present ? { x: mx, y: my } : coarse && !reduce ? wander : null,
+      pupil,
+    )
+    gauge(cx - px * PARALLAX_GAUGE, cy - py * PARALLAX_GAUGE, t, look)
     sight(cx, cy, look, ag, focused)
     const items: TItem[] = []
     for (const R of rings) {
@@ -808,11 +909,11 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     items.sort((a, b) => b.p[2] - a.p[2])
 
     for (const it of items) {
-      const [px, py, pz] = it.p
-      const sc = 3.2 / (3.2 + pz)
-      const sx = cx + px * S * sc
-      const sy = cy + py * S * sc
-      const front = (1 - pz) / 2
+      const [ix, iy, iz] = it.p
+      const sc = 3.2 / (3.2 + iz)
+      const sx = cx + ix * S * sc - px * iz
+      const sy = cy + iy * S * sc - py * iz
+      const front = (1 - iz) / 2
       if (it.kind === 'dot') {
         g.fillStyle = col.ink
         g.globalAlpha = 0.15 + 0.6 * front
@@ -827,7 +928,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     }
     g.globalAlpha = 1
 
-    msg += ((calm && stareK < 0.01 ? 1 : 0) - msg) * Math.min(1, dt * 1.5)
+    const soothe = now > panicUntil && now < panicUntil + SOOTHE_S * 1000
+    msg += (((calm || soothe) && stareK < 0.01 ? 1 : 0) - msg) * Math.min(1, dt * 1.5)
     caption(CALM_MESSAGE, col.ink, msg, cx, cy)
     caption(STARE_MESSAGE, col.acc, stareK, cx, cy)
 
