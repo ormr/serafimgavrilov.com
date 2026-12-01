@@ -63,6 +63,8 @@ type TLiveEye = TEye & TGaze
 type TItem =
   { kind: 'dot'; p: TVec3 } | { kind: 'eye'; p: TVec3; eye: TLiveEye } | { kind: 'core'; p: TVec3 }
 
+type TOrbit = { a: number; b: number; tilt: number; sp: number; n: number }
+
 type TFeather = { step: number; barb: number; rachis: number; contour: number }
 
 type TSprite = { c: HTMLCanvasElement; x: number; y: number; w: number; h: number }
@@ -134,6 +136,18 @@ const PRIMARY = { step: 2.8, barb: 0.13, rachis: 0.5, contour: 0.55 } satisfies 
 const COVERT = { step: 2.4, barb: 0.12, rachis: 0.35, contour: 0.55 } satisfies TFeather
 
 const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x))
+const ORBITS = [
+  { a: 0.5, b: 0.2, tilt: -0.5, sp: 0.012, n: 14 },
+  { a: 0.8, b: 0.38, tilt: 0.35, sp: -0.008, n: 20 },
+  { a: 1.15, b: 0.55, tilt: -0.15, sp: 0.005, n: 28 },
+] satisfies TOrbit[]
+const ORBIT_DOT_PX = 9
+const ORBIT_BASE = 0.05
+const ORBIT_GLOW = 0.7
+const ORBIT_TWIST = 0.2
+const ORBIT_EYE = 0.07
+const REVEAL_PX = 220
+
 const vane = (u: number) => Math.max(0, Math.sin(Math.PI * u ** 1.35)) ** 0.75
 
 export function rot(x: number, y: number, z: number, ax: number, ay: number, az: number): TVec3 {
@@ -275,7 +289,12 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   )
   const core = createGaze(3)
   core.delay = 0
-  const watchers: TGaze[] = [core, ...eyes]
+  const orbits = ORBITS.map((o) => ({
+    ...o,
+    ph: Math.random() * TAU,
+    eyes: Array.from({ length: o.n }, () => createGaze(Math.random() * 6)),
+  }))
+  const watchers: TGaze[] = [core, ...eyes, ...orbits.flatMap((o) => o.eyes)]
 
   let W = 0
   let H = 0
@@ -586,6 +605,44 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     }
   }
 
+  function halo(cx: number, cy: number, dt: number, lit: boolean, pupil: number) {
+    if (!g) return
+
+    const D = Math.hypot(W, H)
+    const glow = (x: number, y: number) =>
+      lit ? Math.max(0, 1 - Math.hypot(x - mx, y - my) / REVEAL_PX) ** 2 : 0
+    for (const o of orbits) {
+      if (!reduce) o.ph += dt * o.sp
+      const a = o.a * D
+      const b = o.b * D
+      const ca = Math.cos(o.tilt + o.ph * ORBIT_TWIST)
+      const sa = Math.sin(o.tilt + o.ph * ORBIT_TWIST)
+      const at = (u: number) => {
+        const x = Math.cos(u) * a
+        const y = Math.sin(u) * b
+        return { x: cx + x * ca - y * sa, y: cy + x * sa + y * ca }
+      }
+      const n = Math.ceil((TAU * Math.hypot(a, b)) / Math.SQRT2 / ORBIT_DOT_PX)
+      g.fillStyle = col.ink
+      for (let k = 0; k < n; k++) {
+        const p = at((k / n) * TAU)
+        if (p.x < 0 || p.y < 0 || p.x > W || p.y > H) continue
+        g.globalAlpha = ORBIT_BASE + glow(p.x, p.y) * ORBIT_GLOW
+        g.fillRect(p.x - 0.75, p.y - 0.75, 1.5, 1.5)
+      }
+      o.eyes.forEach((e, k) => {
+        const p = at((k / o.n) * TAU + o.ph)
+        const r = glow(p.x, p.y)
+        if (r < 0.02) {
+          e.r = 0
+          return
+        }
+        eye(e, p.x, p.y, S * ORBIT_EYE, Math.min(1, r * 3), openOf(e, dt) * smooth(r * 3), pupil)
+      })
+    }
+    g.globalAlpha = 1
+  }
+
   function gauge(cx: number, cy: number, t: number, look: TPoint) {
     if (!g) return
 
@@ -690,9 +747,6 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     if (!reduce) {
       spin += dt * WING_TURN * (1 + ag * WING_SPIN_AG) * (1 - stareK) * (1 - closeK * CLOSED_SPIN)
     }
-    gauge(cx, cy, t, look)
-    sight(cx, cy, look, ag, focused)
-
     const basePupil = calm ? 0.6 : 0.45 - ag * 0.32
     const pupil =
       stareK > 0
@@ -700,6 +754,10 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
         : focused
           ? PUPIL_CURIOUS
           : basePupil
+
+    halo(cx, cy, dt, present, pupil)
+    gauge(cx, cy, t, look)
+    sight(cx, cy, look, ag, focused)
     const items: TItem[] = []
     for (const R of rings) {
       R.ph += dt * R.sp * pace
