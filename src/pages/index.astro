@@ -2,38 +2,51 @@
 import Base from '../layouts/Base.astro'
 import Observatory from '../components/Observatory.svelte'
 
-const lead =
-  'Frontend engineer. I build data-heavy interfaces, charts and design systems in Svelte and TypeScript.'
+const NAME = 'Serafim Gavrilov'
+const ROLE = 'Software engineer'
+const TITLE = `${NAME} · ${ROLE}`
 
-const facts = [
-  ['Now', 'Santiment, crypto analytics'],
-  ['Before', 'Optimax.DEV, Yerevan · IT-Aces'],
-  ['Stack', 'Svelte 5, SvelteKit, Astro, TypeScript'],
+const location = 'Curitiba, Brazil · remote'
+const description = `${NAME}, software engineer at Santiment based in Curitiba, Brazil. Building data-heavy products for the web since 2021.`
+
+const EMAIL = 'seraf.gavrilov@gmail.com'
+
+const profiles = [
+  ['GitHub', 'https://github.com/ormr'],
+  ['LinkedIn', 'https://www.linkedin.com/in/serafim-gavrilov/'],
 ]
 
-const links = [
-  ['GitHub', '#'],
-  ['LinkedIn', '#'],
-  ['Email', '#'],
-]
+const person = {
+  '@context': 'https://schema.org',
+  '@type': 'Person',
+  name: NAME,
+  alternateName: 'Серафим Гаврилов',
+  url: Astro.site,
+  jobTitle: ROLE,
+  address: { '@type': 'PostalAddress', addressLocality: 'Curitiba', addressCountry: 'BR' },
+  worksFor: { '@type': 'Organization', name: 'Santiment', url: 'https://santiment.net' },
+  knowsAbout: ['TypeScript', 'Svelte', 'React', 'Data visualization', 'Design systems'],
+  email: EMAIL,
+  sameAs: profiles.map(([, href]) => href),
+}
 ---
 
-<Base title="Serafim Gavrilov" description={lead}>
+<Base title={TITLE} {description}>
+  <script slot="head" type="application/ld+json" is:inline set:html={JSON.stringify(person)} />
   <main>
-    <h1>Serafim Gavrilov</h1>
-    <p class="lead">{lead}</p>
-    <dl>
-      {facts.map(([term, value]) => (
-        <>
-          <dt>{term}</dt>
-          <dd>{value}</dd>
-        </>
-      ))}
-    </dl>
+    <h1>{NAME}</h1>
+    <p class="lead">
+      {ROLE} at <span class="accent">Santiment</span>. Building data-heavy products for the web
+      since <span class="accent">2021</span>.
+    </p>
+    <p class="location">{location}</p>
     <nav class="links" aria-label="Contacts">
-      {links.map(([label, href]) => (
-        <a href={href}>{label}</a>
+      {profiles.map(([label, href]) => (
+        <a {href} rel="me">
+          {label}
+        </a>
       ))}
+      <a href={`mailto:${EMAIL}`}>Email</a>
     </nav>
     <Observatory client:load>
       <p class="note">Technically, the wheels covered in eyes are ophanim. The seraph is me.</p>
@@ -43,6 +56,7 @@ const links = [
 
 <style>
   main {
+    box-sizing: content-box;
     position: relative;
     z-index: 1;
     max-width: 540px;
@@ -55,6 +69,7 @@ const links = [
     font-size: clamp(36px, 6vw, 52px);
     line-height: 1.05;
     letter-spacing: -0.02em;
+    color: var(--acc);
     margin: 0 0 18px;
     text-wrap: balance;
   }
@@ -62,22 +77,16 @@ const links = [
   .lead {
     font-size: 17px;
     max-width: 44ch;
-    margin: 0 0 36px;
+    margin: 0 0 12px;
   }
 
-  dl {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 8px 20px;
-    margin: 0 0 36px;
+  .accent {
+    color: var(--acc-ink);
   }
 
-  dt {
+  .location {
     color: var(--mute);
-  }
-
-  dd {
-    margin: 0;
+    margin: 0 0 36px;
   }
 
   .links {

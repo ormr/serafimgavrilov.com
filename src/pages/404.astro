@@ -1,0 +1,32 @@
+---
+import Base from '../layouts/Base.astro'
+---
+
+<Base title="Not found · Serafim Gavrilov" description="This page does not exist.">
+  <main>
+    <h1>Nothing to observe here</h1>
+    <p>
+      This page does not exist. <a href="/">Back to the seraph</a>.
+    </p>
+  </main>
+</Base>
+
+<style>
+  main {
+    max-width: 540px;
+    padding: clamp(28px, 6vw, 80px) max(5vw, 20px);
+  }
+
+  h1 {
+    font-weight: 600;
+    font-size: clamp(32px, 5vw, 44px);
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+    margin: 0 0 18px;
+  }
+
+  a {
+    color: var(--ink);
+    text-decoration-color: var(--acc);
+  }
+</style>

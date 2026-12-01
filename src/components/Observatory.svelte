@@ -92,7 +92,7 @@
   }
 
   .readout {
-    font-family: 'Geist Mono', monospace;
+    font-family: var(--font-mono);
     font-size: 13px;
     color: var(--mute);
   }

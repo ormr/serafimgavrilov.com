@@ -95,7 +95,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
 
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
   const dark = matchMedia('(prefers-color-scheme: dark)')
-  const col = { bg: '', ink: '', acc: '' }
+  const col = { bg: '', ink: '', acc: '', font: '' }
   const rings = createRings()
   const eyes: TEye[] = rings.flatMap((ring) =>
     Array.from({ length: ring.n }, (_, k) => ({
@@ -142,6 +142,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     col.bg = cs.backgroundColor
     col.ink = cs.color
     col.acc = cs.getPropertyValue('--acc').trim()
+    col.font = cs.fontFamily
   }
 
   function size() {
@@ -347,7 +348,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     if (msg > 0.01) {
       g.globalAlpha = msg
       g.fillStyle = col.ink
-      g.font = `600 ${Math.round(Math.max(14, S * 0.1))}px "Geist Variable", sans-serif`
+      g.font = `600 ${Math.round(Math.max(14, S * 0.1))}px ${col.font}`
       g.textAlign = 'center'
       g.fillText(CALM_MESSAGE, cx, cy + S * 1.32 + Math.max(28, S * 0.2))
       g.globalAlpha = 1

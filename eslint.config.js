@@ -23,6 +23,7 @@ export default defineConfig(
     settings: { 'import-x/resolver': { typescript: true, node: true } },
     rules: {
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+      'import-x/no-unresolved': ['error', { ignore: ['^astro:'] }],
       'import-x/order': [
         'error',
         {
