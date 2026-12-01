@@ -78,7 +78,7 @@ type TSprite = { c: HTMLCanvasElement; x: number; y: number; w: number; h: numbe
 type TOrientationPermission = { requestPermission?: () => Promise<PermissionState> }
 
 export const TAU = Math.PI * 2
-const Glitch = { Tear: 'tear', Split: 'split', Freeze: 'freeze', Gaze: 'gaze' } as const
+const Glitch = { Block: 'block', Split: 'split', Gaze: 'gaze' } as const
 export const MAX_DPR = 2
 const MOBILE_WIDTH = 600
 const MOBILE_GUTTER_PX = 16
@@ -107,24 +107,19 @@ const SULK_S = 3
 const SULK_LID = 0.55
 const GLITCH_MIN_S = 40
 const GLITCH_SPAN_S = 80
-const GLITCH_POOL = [
-  Glitch.Tear,
-  Glitch.Split,
-  Glitch.Freeze,
-  Glitch.Tear,
-  Glitch.Split,
-  Glitch.Gaze,
-]
-const GLITCH_S = { tear: 0.25, split: 0.35, freeze: 0.5, gaze: 2.2 } satisfies Record<
-  TGlitch,
-  number
->
+const GLITCH_POOL = [Glitch.Block, Glitch.Split, Glitch.Block, Glitch.Split, Glitch.Gaze]
+const GLITCH_S = { block: 0.35, split: 0.35, gaze: 2.2 } satisfies Record<TGlitch, number>
 const GLITCH_REACH = 1.32
 const GLITCH_PAD_PX = 24
-const TEAR_BANDS = 7
-const TEAR_MIN_PX = 3
-const TEAR_SPAN_PX = 22
-const TEAR_SHIFT = 0.35
+const BLOCK_PX = 12
+const BLOCK_SLICES = 14
+const BLOCK_SPREAD = 1.1
+const BLOCK_RUN = 6
+const BLOCK_SHIFT = 3
+const BLOCK_PIXEL = 6
+const BLOCK_PIXELATE = 0.5
+const BLOCK_DISPLACE = 0.93
+const BLOCK_ALPHA = 0.85
 const SPLIT_PX = 6
 const SPLIT_ALPHA = 0.7
 const SPLIT_CONTRAST = 2
@@ -395,9 +390,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   let glitchUntil = 0
   let nextGlitch = performance.now() + (GLITCH_MIN_S + Math.random() * GLITCH_SPAN_S) * 1000
   let foreign: TPoint = { x: 0, y: 0 }
-  let frozen: TRegion | null = null
   const scratch = document.createElement('canvas')
-  const freezer = document.createElement('canvas')
+  const lowres = document.createElement('canvas')
   let lastScroll = scrollY
   let dpr = 1
   let spin = 0
@@ -876,23 +870,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
 
     g.save()
     g.setTransform(1, 0, 0, 1, 0, 0)
-    if (glitch === Glitch.Freeze) {
-      if (!frozen) {
-        frozen = region(cx, cy)
-        grab(freezer, frozen)
-      }
-      g.clearRect(frozen.x, frozen.y, frozen.w, frozen.h)
-      g.drawImage(freezer, frozen.x, frozen.y)
-    } else if (glitch === Glitch.Tear) {
-      const r = region(cx, cy)
-      grab(scratch, r)
-      for (let i = 0; i < TEAR_BANDS; i++) {
-        const by = Math.random() * r.h
-        const bh = (TEAR_MIN_PX + Math.random() * TEAR_SPAN_PX) * dpr
-        const shift = (Math.random() - 0.5) * S * TEAR_SHIFT * dpr
-        g.clearRect(r.x, r.y + by, r.w, bh)
-        g.drawImage(scratch, 0, by, r.w, bh, r.x + shift, r.y + by, r.w, bh)
-      }
+    if (glitch === Glitch.Block) {
+      blocks(region(cx, cy))
     } else {
       const r = region(cx, cy)
       const c = grab(scratch, r)
@@ -910,6 +889,49 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
       g.drawImage(scratch, r.x + side * SPLIT_PX * dpr, r.y)
     }
     g.restore()
+  }
+
+  function blocks(r: TRegion) {
+    if (!g) return
+
+    grab(scratch, r)
+    lowres.width = Math.ceil(r.w / BLOCK_PIXEL)
+    lowres.height = Math.ceil(r.h / BLOCK_PIXEL)
+    lowres.getContext('2d')?.drawImage(scratch, 0, 0, lowres.width, lowres.height)
+    g.imageSmoothingEnabled = false
+    const b = Math.round(BLOCK_PX * dpr)
+    const cols = Math.ceil(r.w / b)
+    const flats = [col.acc, col.ink, col.bg]
+    for (let i = 0; i < BLOCK_SLICES; i++) {
+      const a = Math.random() * TAU
+      const d = Math.sqrt(Math.random()) * S * BLOCK_SPREAD * dpr
+      const row = Math.floor((r.h / 2 + Math.sin(a) * d) / b)
+      const start = Math.floor((r.w / 2 + Math.cos(a) * d) / b)
+      const run = 2 + Math.floor(Math.random() * BLOCK_RUN)
+      const kind = Math.random()
+      const ox = (Math.random() < 0.5 ? -1 : 1) * (1 + Math.floor(Math.random() * BLOCK_SHIFT)) * b
+      const oy = Math.floor(Math.random() * 3 - 1) * b
+      const flat = flats[Math.floor(Math.random() * flats.length)]
+      for (let k = start; k < Math.min(cols, start + run); k++) {
+        const bx = k * b
+        const by = row * b
+        const dx = r.x + bx
+        const dy = r.y + by
+        if (kind < BLOCK_PIXELATE) {
+          const p = b / BLOCK_PIXEL
+          g.clearRect(dx, dy, b, b)
+          g.drawImage(lowres, bx / BLOCK_PIXEL, by / BLOCK_PIXEL, p, p, dx, dy, b, b)
+        } else if (kind < BLOCK_DISPLACE) {
+          g.clearRect(dx, dy, b, b)
+          g.drawImage(scratch, bx + ox, by + oy, b, b, dx, dy, b, b)
+        } else {
+          g.globalAlpha = BLOCK_ALPHA
+          g.fillStyle = flat
+          g.fillRect(dx, dy, b, b)
+          g.globalAlpha = 1
+        }
+      }
+    }
   }
 
   function status(calm: boolean, ag: number, focused: boolean) {
@@ -946,7 +968,6 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     const t = now / 1000
     if (glitch && now > glitchUntil) {
       glitch = null
-      frozen = null
     }
     if (!glitch && now > nextGlitch) {
       glitch = reduce ? Glitch.Gaze : GLITCH_POOL[Math.floor(Math.random() * GLITCH_POOL.length)]
