@@ -61,6 +61,7 @@ type TGaze = TBlinker & {
   mox: number
   moy: number
   nextMicro: number
+  veil: number
 }
 
 type TLiveEye = TEye & TGaze
@@ -73,6 +74,8 @@ type TOrbit = { a: number; b: number; tilt: number; sp: number; n: number }
 type TGlitch = (typeof Glitch)[keyof typeof Glitch]
 
 type TRegion = { x: number; y: number; w: number; h: number }
+
+type TBox = { l: number; t: number; r: number; b: number }
 
 type TFeather = { step: number; barb: number; rachis: number; contour: number }
 
@@ -189,6 +192,12 @@ const PUPIL_CURIOUS = 0.75
 const PUPIL_STARE = 0.85
 const PUPIL_RATE = 4
 const MICRO_PX = 1.5
+const TEXT_NOTICE_PX = 12
+const TEXT_SHUT_PX = 8
+const VEIL_RATE = 8
+const VEIL_FADE = 0.6
+const DOT_VEIL = 0.25
+const SKIP_TEXT = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT'])
 const LID_SAG = 0.35
 const WINGS = 6
 const WING_FEATHERS = 8
@@ -426,6 +435,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   let lastAcc: TVec3 | null = null
   let pokes: number[] = []
   let wrathAt = -Infinity
+  let boxes: TBox[] = []
   let glitch: TGlitch | null = null
   let glitchUntil = 0
   let nextGlitch = performance.now() + (GLITCH_MIN_S + Math.random() * GLITCH_SPAN_S) * 1000
@@ -465,6 +475,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     addEventListener('devicemotion', onMotion)
   }
   size()
+  void document.fonts.ready.then(scanText)
   raf = requestAnimationFrame(frame)
 
   return () => {
@@ -505,6 +516,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
       mox: 0,
       moy: 0,
       nextMicro: Math.random(),
+      veil: 0,
     }
   }
 
@@ -537,6 +549,43 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
         ? (W / 2 - MOBILE_GUTTER_PX) / MOBILE_REACH
         : Math.max(130, Math.min(Math.min(W, H) * 0.27, 260))
     readCol()
+    scanText()
+  }
+
+  function scanText() {
+    const found: TBox[] = []
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const parent = n.parentElement
+      if (!n.textContent?.trim() || !parent || SKIP_TEXT.has(parent.tagName)) continue
+
+      range.selectNodeContents(n)
+      for (const r of range.getClientRects()) {
+        if (r.width > 0 && r.height > 0)
+          found.push({ l: r.left, t: r.top, r: r.right, b: r.bottom })
+      }
+    }
+    for (const el of document.querySelectorAll('button')) {
+      const r = el.getBoundingClientRect()
+      found.push({ l: r.left, t: r.top, r: r.right, b: r.bottom })
+    }
+    boxes = found
+  }
+
+  function nearestText(x: number, y: number) {
+    let best = { d: Infinity, x, y }
+    for (const b of boxes) {
+      const px = Math.max(b.l, Math.min(b.r, x))
+      const py = Math.max(b.t, Math.min(b.b, y))
+      const d = Math.hypot(x - px, y - py)
+      if (d < best.d) best = { d, x: px, y: py }
+    }
+    return best
+  }
+
+  function underText(x: number, y: number) {
+    return boxes.some((b) => x >= b.l && x <= b.r && y >= b.t && y <= b.b)
   }
 
   function moveTo(x: number, y: number) {
@@ -548,6 +597,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
   function onScroll() {
     scrolled += Math.abs(scrollY - lastScroll)
     lastScroll = scrollY
+    scanText()
   }
 
   function onPointer(e: PointerEvent) {
@@ -711,12 +761,19 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
     if (idle <= GLANCE_AFTER_S) w.glanceUntil = 0
 
     const since = (now - wrathAt) / 1000
+    const text = nearestText(w.sx, w.sy)
+    const edge = text.d - w.r * 0.6
+    const veilTo = w.r > 0 ? 1 - smooth(edge / TEXT_SHUT_PX) : 0
+    w.veil += (veilTo - w.veil) * Math.min(1, dt * VEIL_RATE)
+    const noticed = w.r > 0 && edge < TEXT_NOTICE_PX
     const target =
       since < WRATH_S
         ? { x: mx, y: my }
-        : glitch === Glitch.Gaze
-          ? foreign
-          : (focus ?? others ?? (now < w.glanceUntil ? w.glance : { x: mx, y: my }))
+        : noticed
+          ? text
+          : glitch === Glitch.Gaze
+            ? foreign
+            : (focus ?? others ?? (now < w.glanceUntil ? w.glance : { x: mx, y: my }))
     w.nextMicro -= dt
     if (!reduce && w.nextMicro <= 0) {
       w.mox = (Math.random() - 0.5) * 2 * MICRO_PX
@@ -735,7 +792,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
 
   function openOf(w: TGaze, dt: number) {
     const blink = openness(w, dt)
-    return w.flinch > 0 ? 0.05 : blink * w.lid
+    return w.flinch > 0 ? 0.05 : blink * w.lid * (1 - w.veil)
   }
 
   function eye(w: TGaze, ex: number, ey: number, re: number, alpha: number, open: number) {
@@ -755,6 +812,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
       g?.closePath()
     }
     g.save()
+    alpha *= 1 - w.veil * VEIL_FADE
     g.globalAlpha = alpha
     outline()
     g.fillStyle = col.bg
@@ -833,7 +891,8 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
       for (let k = 0; k < n; k++) {
         const p = at((k / n) * TAU)
         if (p.x < 0 || p.y < 0 || p.x > W || p.y > H) continue
-        g.globalAlpha = ORBIT_BASE + glow(p.x, p.y) * ORBIT_GLOW
+        g.globalAlpha =
+          (ORBIT_BASE + glow(p.x, p.y) * ORBIT_GLOW) * (underText(p.x, p.y) ? DOT_VEIL : 1)
         g.fillRect(p.x - 0.75, p.y - 0.75, 1.5, 1.5)
       }
       o.eyes.forEach((e, k) => {
@@ -1204,7 +1263,7 @@ export function seraph(cv: HTMLCanvasElement, onTick: (reading: TReading) => voi
       const front = (1 - iz) / 2
       if (it.kind === 'dot') {
         g.fillStyle = col.ink
-        g.globalAlpha = 0.15 + 0.6 * front
+        g.globalAlpha = (0.15 + 0.6 * front) * (underText(sx, sy) ? DOT_VEIL : 1)
         g.fillRect(sx - 0.75, sy - 0.75, 1.5, 1.5)
       } else if (it.kind === 'eye') {
         const e = it.eye
