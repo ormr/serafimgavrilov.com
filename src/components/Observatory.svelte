@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import type { TChoir } from '../lib/choir'
-  import type { TReading } from '../lib/seraph'
+  import type { TReading, TStatus } from '../lib/seraph'
 
   import { createChoir } from '../lib/choir'
   import { Status } from '../lib/seraph'
@@ -11,7 +11,11 @@
 
   let { children }: TProps = $props()
 
-  const NOISE = '▒▒▒▒'
+  const NOISE = '▒'
+  const NOISE_P = 0.4
+  const GLYPHS = '▒░/\\|<>#'
+  const DECODE_STEP_MS = 40
+  const SIGNAL_LOST = 'signal lost'
   const Label = {
     Wake: 'Wake the choir',
     Silence: 'Silence the choir',
@@ -22,19 +26,24 @@
   let reading = $state.raw<TReading | null>(null)
   let awake = $state(false)
   let unavailable = $state(false)
+  let word = $state<string>(Status.Calm)
   let choir: TChoir | null = null
+  let shown: TStatus = Status.Calm
+  let changedAt = 0
 
-  const readout = $derived(
-    reading
-      ? `observer · ${reading.noise ? NOISE : reading.status} · x ${reading.x.toFixed(3)} y ${reading.y.toFixed(3)} · v ${reading.v.toFixed(2)}`
-      : `observer · ${Status.Calm}`,
-  )
+  const readout = $derived(['observer', word, ...fields(reading)].join(' · '))
   const label = $derived.by(() => {
     if (unavailable) return Label.Unavailable
     return awake ? Label.Silence : Label.Wake
   })
 
   function onTick(r: TReading) {
+    const now = performance.now()
+    if (r.status !== shown) {
+      shown = r.status
+      changedAt = now
+    }
+    word = decode(r.status, (now - changedAt) / DECODE_STEP_MS)
     reading = r
     if (awake) choir?.agitate(r.v)
   }
@@ -48,6 +57,24 @@
       return
     }
     awake = !awake
+  }
+
+  function fields(r: TReading | null) {
+    if (!r) return []
+    if (r.status === Status.Hiding) return [SIGNAL_LOST]
+
+    const all = [
+      `eyes ${r.eyes}/${r.total}`,
+      `az ${String(r.az).padStart(3, '0')}°`,
+      `v ${r.v.toFixed(2)}`,
+    ]
+    return r.noise ? all.map((f) => (Math.random() < NOISE_P ? NOISE.repeat(f.length) : f)) : all
+  }
+
+  function decode(text: string, done: number) {
+    return [...text]
+      .map((c, i) => (i < done ? c : GLYPHS[Math.floor(Math.random() * GLYPHS.length)]))
+      .join('')
   }
 </script>
 

@@ -3,7 +3,7 @@ export const Status = {
   Watching: 'watching',
   Agitated: 'agitated',
   Curious: 'curious',
-  Staring: 'staring',
+  Staring: 'contact',
   Hiding: 'hiding',
   Asleep: 'asleep',
 } as const
@@ -14,8 +14,9 @@ export type TSeraphOptions = { hidden?: boolean }
 
 export type TReading = {
   status: TStatus
-  x: number
-  y: number
+  eyes: number
+  total: number
+  az: number
   v: number
   noise: boolean
 }
@@ -173,6 +174,15 @@ export const REDUCED_PACE = 0.2
 export const RING_SEGMENTS = 90
 export const GAUGE_TICKS = 120
 export const GAUGE_MAJOR_EVERY = 10
+const GAUGE_DRIFT = 0.02
+const AZ_LABEL_PX = 9
+const AZ_INSET_PX = 12
+const STUB = 0.2
+const OPEN_AT = 0.5
+const SHUT_EARLY = 1.5
+const ORBIT_STARE = 0.35
+const OPEN_EARLY = 1.2
+const SHUT_RATE = 20
 export const FOLLOW_LIMIT_PX = 20
 export const CALM_MESSAGE = 'BE NOT AFRAID'
 const STARE_MESSAGE = 'I SEE YOU'
@@ -233,6 +243,7 @@ const HIDING_AT = 0.6
 const PRIMARY = { step: 2.8, barb: 0.13, rachis: 0.5, contour: 0.55 } satisfies TFeather
 const COVERT = { step: 2.4, barb: 0.12, rachis: 0.35, contour: 0.55 } satisfies TFeather
 
+export const degrees = (turns: number) => Math.round((((turns % 1) + 1) % 1) * 360) % 360
 const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x))
 const ORBITS = [
   { a: 0.5, b: 0.2, tilt: -0.5, sp: 0.012, n: 14 },
@@ -384,7 +395,7 @@ export function seraph(
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
   const coarse = matchMedia('(pointer: coarse)').matches
   const dark = matchMedia('(prefers-color-scheme: dark)')
-  const col = { bg: '', ink: '', acc: '', voice: '' }
+  const col = { bg: '', ink: '', acc: '', voice: '', mono: '' }
   const rings = createRings()
   const eyes: TLiveEye[] = rings.flatMap((ring) =>
     Array.from({ length: ring.n }, (_, k) => ({
@@ -456,6 +467,7 @@ export function seraph(
   let spin = 0
   let sprite: TSprite | null = null
   let closeK = 0
+  let shutK = 0
   let aim = 0
   let peek = 0
   let touching = false
@@ -539,7 +551,9 @@ export function seraph(
     col.bg = cs.backgroundColor
     col.ink = cs.color
     col.acc = cs.getPropertyValue('--acc').trim()
-    col.voice = getComputedStyle(document.documentElement).getPropertyValue('--font-seraph').trim()
+    const root = getComputedStyle(document.documentElement)
+    col.voice = root.getPropertyValue('--font-seraph').trim()
+    col.mono = root.getPropertyValue('--font-mono').trim()
     void document.fonts.load(`${VOICE_MIN_PX}px ${col.voice}`)
     sprite = wingSprite(S, dpr, col.ink, col.bg)
   }
@@ -899,29 +913,31 @@ export function seraph(
         const p = at((k / n) * TAU)
         if (p.x < 0 || p.y < 0 || p.x > W || p.y > H) continue
         g.globalAlpha =
-          (ORBIT_BASE + glow(p.x, p.y) * ORBIT_GLOW) * (underText(p.x, p.y) ? DOT_VEIL : 1)
+          (ORBIT_BASE + Math.max(glow(p.x, p.y), glare * ORBIT_STARE) * ORBIT_GLOW) *
+          (underText(p.x, p.y) ? DOT_VEIL : 1)
         g.fillRect(p.x - 0.75, p.y - 0.75, 1.5, 1.5)
       }
       o.eyes.forEach((e, k) => {
         const p = at((k / o.n) * TAU + o.ph)
         const r = glow(p.x, p.y)
-        if (r < 0.02) {
+        const seen = Math.max(Math.min(1, r * 3), glare * ORBIT_STARE)
+        if (seen < 0.02) {
           e.r = 0
           return
         }
-        eye(e, p.x, p.y, S * ORBIT_EYE, Math.min(1, r * 3), openOf(e, dt) * smooth(r * 3))
+        eye(e, p.x, p.y, S * ORBIT_EYE, seen, openOf(e, dt) * Math.max(smooth(r * 3), glare))
       })
     }
     g.globalAlpha = 1
   }
 
-  function gauge(cx: number, cy: number, t: number, look: TPoint) {
+  function gauge(cx: number, cy: number, turn: number, bearing: number, ag: number) {
     if (!g) return
 
     const R = S * 1.32
     g.lineWidth = 1
     for (let i = 0; i < GAUGE_TICKS; i++) {
-      const a = (i / GAUGE_TICKS) * TAU + t * 0.02
+      const a = (i / GAUGE_TICKS) * TAU + turn
       const major = i % GAUGE_MAJOR_EVERY === 0
       const l = major ? 9 : 4
       g.strokeStyle = major && glare > 0.5 ? col.acc : col.ink
@@ -931,27 +947,38 @@ export function seraph(
       g.lineTo(cx + Math.cos(a) * (R + l), cy + Math.sin(a) * (R + l))
       g.stroke()
     }
-    const b = Math.atan2(look.y - cy, look.x - cx)
+    g.font = `${AZ_LABEL_PX}px ${col.mono}`
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillStyle = col.ink
+    g.globalAlpha = 0.3
+    for (let i = 0; i < GAUGE_TICKS; i += GAUGE_MAJOR_EVERY) {
+      const a = (i / GAUGE_TICKS) * TAU + turn
+      const r = R - AZ_INSET_PX
+      g.fillText(
+        String(degrees(i / GAUGE_TICKS)).padStart(3, '0'),
+        cx + Math.cos(a) * r,
+        cy + Math.sin(a) * r,
+      )
+    }
     g.globalAlpha = 0.9
     g.strokeStyle = col.acc
     g.beginPath()
-    g.arc(cx, cy, R + 14, b - 0.06, b + 0.06)
+    g.arc(cx, cy, R + 14, bearing - 0.06, bearing + 0.06)
     g.stroke()
-    g.globalAlpha = 1
-  }
-
-  function sight(cx: number, cy: number, look: TPoint, ag: number, focused: boolean) {
-    if (!g) return
-
     g.save()
-    g.setLineDash(focused ? [] : [2, 6])
-    g.strokeStyle = focused ? col.acc : col.ink
-    g.globalAlpha = focused ? 0.6 : 0.18 + ag * 0.4
+    g.setLineDash([2, 4])
+    g.strokeStyle = glare > 0.5 ? col.acc : col.ink
+    g.globalAlpha = 0.25 + ag * 0.4
     g.beginPath()
-    g.moveTo(cx, cy)
-    g.lineTo(look.x, look.y)
+    g.moveTo(cx + Math.cos(bearing) * (R + 18), cy + Math.sin(bearing) * (R + 18))
+    g.lineTo(
+      cx + Math.cos(bearing) * (R + 18 + S * STUB),
+      cy + Math.sin(bearing) * (R + 18 + S * STUB),
+    )
     g.stroke()
     g.restore()
+    g.globalAlpha = 1
   }
 
   function caption(text: string, color: string, alpha: number, cx: number, cy: number, t: number) {
@@ -1206,6 +1233,8 @@ export function seraph(
     const settling = since < WRATH_S + SETTLE_S
     const closeRate = closeTo > closeK && !settling ? CLOSE_RATE : OPEN_RATE
     closeK += (closeTo - closeK) * Math.min(1, dt * closeRate)
+    const shutTo = smooth(closeK * (closeTo > closeK ? SHUT_EARLY : OPEN_EARLY))
+    shutK += (shutTo - shutK) * Math.min(1, dt * SHUT_RATE)
     if (closeK > SNAP_AT && !snapped) buzz()
     snapped = closeK > SNAP_AT || (snapped && closeK > 0.5)
     const turn = Math.atan2(my - cy, mx - cx) - aim
@@ -1243,8 +1272,11 @@ export function seraph(
       dt,
       present ? { x: mx, y: my } : coarse && !reduce ? wander : null,
     )
-    gauge(cx - px * PARALLAX_GAUGE, cy - py * PARALLAX_GAUGE, t, look)
-    sight(cx, cy, look, ag, focused)
+    const gx = cx - px * PARALLAX_GAUGE
+    const gy = cy - py * PARALLAX_GAUGE
+    const dial = t * GAUGE_DRIFT
+    const bearing = Math.atan2(look.y - gy, look.x - gx)
+    gauge(gx, gy, dial, bearing, ag)
     const items: TItem[] = []
     for (const R of rings) {
       R.ph += dt * R.sp * pace
@@ -1283,7 +1315,7 @@ export function seraph(
         const e = it.eye
         eye(e, sx, sy, Math.max(EYE_MIN_PX, S * 0.05) * sc, 0.3 + 0.7 * front, openOf(e, dt))
       } else {
-        eye(core, sx, sy, S * 0.15, 1, openOf(core, dt))
+        eye(core, sx, sy, S * 0.15, 1, openOf(core, dt) * (1 - shutK))
         wings(cx, cy, t)
       }
     }
@@ -1296,7 +1328,15 @@ export function seraph(
     caption(STARE_MESSAGE, col.acc, glare * (1 - closeK), cx, cy, t)
 
     const noise = glitch !== null && glitch !== Glitch.Gaze
-    onTick({ status: status(calm, ag, focused), x: mx / W, y: my / H, v: ag, noise })
+    const open = [core, ...eyes].filter((w) => w.flinch <= 0 && w.lid * (1 - w.veil) > OPEN_AT)
+    onTick({
+      status: status(calm, ag, focused),
+      eyes: open.length,
+      total: eyes.length + 1,
+      az: degrees((bearing - dial) / TAU),
+      v: ag,
+      noise,
+    })
     raf = requestAnimationFrame(frame)
   }
 }
