@@ -127,6 +127,7 @@ const GLITCH_PAD_PX = 24
 const VOICE_SCALE = 0.12
 const VOICE_MIN_PX = 18
 const VOICE_TRACKING = 0.08
+const CAPTION_MARGIN_PX = 16
 const FLICKER_HZ = 12
 const SWAP_P = 0.025
 const JITTER_P = 0.05
@@ -989,16 +990,18 @@ export function seraph(
     const loud = glitch === Glitch.Block || glitch === Glitch.Split
     const gain = loud ? LOUD : 1
     const k = Math.floor(t * FLICKER_HZ)
-    const y = cy + S * 1.32 + Math.max(28, S * 0.2)
+    const y = Math.min(cy + S * 1.32 + Math.max(28, S * 0.2), H - CAPTION_MARGIN_PX - JITTER_PX)
     g.save()
     g.font = `${size}px ${col.voice}`
     g.textAlign = 'left'
     const widths = [...text].map((c) => g?.measureText(c).width ?? 0)
     const total = widths.reduce((a, w) => a + w + track, -track)
+    const edge = CAPTION_MARGIN_PX + total / 2
+    const mid = Math.max(edge, Math.min(W - edge, cx))
     const glyphs = [...text].flatMap((c, i) => {
       if (c === ' ' || hash(i, k, 3) < DROP_P * gain) return []
 
-      const x = cx - total / 2 + widths.slice(0, i).reduce((a, w) => a + w + track, 0)
+      const x = mid - total / 2 + widths.slice(0, i).reduce((a, w) => a + w + track, 0)
       const shake = hash(i, k, 2) < JITTER_P * gain
       return [
         {
