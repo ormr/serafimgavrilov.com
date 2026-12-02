@@ -179,6 +179,9 @@ const AZ_LABEL_PX = 9
 const AZ_INSET_PX = 12
 const STUB = 0.2
 const OPEN_AT = 0.5
+const SHUT_EARLY = 1.5
+const OPEN_EARLY = 1.2
+const SHUT_RATE = 20
 export const FOLLOW_LIMIT_PX = 20
 export const CALM_MESSAGE = 'BE NOT AFRAID'
 const STARE_MESSAGE = 'I SEE YOU'
@@ -463,6 +466,7 @@ export function seraph(
   let spin = 0
   let sprite: TSprite | null = null
   let closeK = 0
+  let shutK = 0
   let aim = 0
   let peek = 0
   let touching = false
@@ -1226,6 +1230,8 @@ export function seraph(
     const settling = since < WRATH_S + SETTLE_S
     const closeRate = closeTo > closeK && !settling ? CLOSE_RATE : OPEN_RATE
     closeK += (closeTo - closeK) * Math.min(1, dt * closeRate)
+    const shutTo = smooth(closeK * (closeTo > closeK ? SHUT_EARLY : OPEN_EARLY))
+    shutK += (shutTo - shutK) * Math.min(1, dt * SHUT_RATE)
     if (closeK > SNAP_AT && !snapped) buzz()
     snapped = closeK > SNAP_AT || (snapped && closeK > 0.5)
     const turn = Math.atan2(my - cy, mx - cx) - aim
@@ -1306,7 +1312,7 @@ export function seraph(
         const e = it.eye
         eye(e, sx, sy, Math.max(EYE_MIN_PX, S * 0.05) * sc, 0.3 + 0.7 * front, openOf(e, dt))
       } else {
-        eye(core, sx, sy, S * 0.15, 1, openOf(core, dt))
+        eye(core, sx, sy, S * 0.15, 1, openOf(core, dt) * (1 - shutK))
         wings(cx, cy, t)
       }
     }
