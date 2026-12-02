@@ -180,6 +180,7 @@ const AZ_INSET_PX = 12
 const STUB = 0.2
 const OPEN_AT = 0.5
 const SHUT_EARLY = 1.5
+const ORBIT_STARE = 0.35
 const OPEN_EARLY = 1.2
 const SHUT_RATE = 20
 export const FOLLOW_LIMIT_PX = 20
@@ -912,17 +913,19 @@ export function seraph(
         const p = at((k / n) * TAU)
         if (p.x < 0 || p.y < 0 || p.x > W || p.y > H) continue
         g.globalAlpha =
-          (ORBIT_BASE + glow(p.x, p.y) * ORBIT_GLOW) * (underText(p.x, p.y) ? DOT_VEIL : 1)
+          (ORBIT_BASE + Math.max(glow(p.x, p.y), glare * ORBIT_STARE) * ORBIT_GLOW) *
+          (underText(p.x, p.y) ? DOT_VEIL : 1)
         g.fillRect(p.x - 0.75, p.y - 0.75, 1.5, 1.5)
       }
       o.eyes.forEach((e, k) => {
         const p = at((k / o.n) * TAU + o.ph)
         const r = glow(p.x, p.y)
-        if (r < 0.02) {
+        const seen = Math.max(Math.min(1, r * 3), glare * ORBIT_STARE)
+        if (seen < 0.02) {
           e.r = 0
           return
         }
-        eye(e, p.x, p.y, S * ORBIT_EYE, Math.min(1, r * 3), openOf(e, dt) * smooth(r * 3))
+        eye(e, p.x, p.y, S * ORBIT_EYE, seen, openOf(e, dt) * Math.max(smooth(r * 3), glare))
       })
     }
     g.globalAlpha = 1
